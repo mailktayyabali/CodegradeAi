@@ -1,0 +1,88 @@
+# CodeGrade AI — Containerized Online Code Judge & AI Assessment Platform
+
+A complete, self-hosted online coding judge and exam platform built for **AI-Driven Software Development**. Teachers publish verified coding problems with public and hidden test cases, students solve timed assessments in a browser-based split-pane IDE, an **isolated Docker sandbox engine** grades code deterministically against test cases, and an **AI Second Judge** evaluates algorithmic quality, complexity, and academic honesty under full **teacher final authority**.
+
+---
+
+## Project Documentation Index
+
+| Document | Purpose |
+| :--- | :--- |
+| [PROJECT_PLAN.md](file:///d:/CodegradeAi/PROJECT_PLAN.md) | Master 11-phase roadmap (`Phase 0` – `Phase 10`), requirements checklist, and 2-student work split |
+| [docs/PRD.md](file:///d:/CodegradeAi/docs/PRD.md) | Complete Product Requirements Document (personas, FRs, NFRs, scoring formulas, state machines, UI map) |
+| [docs/ARCHITECTURE_AND_SANDBOX.md](file:///d:/CodegradeAi/docs/ARCHITECTURE_AND_SANDBOX.md) | Container network isolation, Docker socket risk & mitigation, sandbox flags, ER database schema |
+| [docs/PROMPT_ENGINEERING_SPEC.md](file:///d:/CodegradeAi/docs/PROMPT_ENGINEERING_SPEC.md) | CLEAR prompt design, strict JSON validation schemas, prompt-injection defense, fallback state machine |
+| [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md) | Mandatory Section 6 test matrix (Unit, RBAC, Hidden-Leak, Verdicts, Malicious, Mocked AI, E2E, ZAP, 50-User Sim) |
+| [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md) | Mandatory Section 7 running AI interaction log, 5+ AI bug case studies, 2-tool comparison, prompt evolution |
+| [docs/RESPONSIBLE_AI_AND_SECURITY_REPORT.md](file:///d:/CodegradeAi/docs/RESPONSIBLE_AI_AND_SECURITY_REPORT.md) | Mandatory Section 8 report structure (fairness study, privacy, oversight, sandbox threat model, ZAP audit) |
+| [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md) | Two-student Git branching, commit standards, and security/documentation PR checklist |
+
+---
+
+## Core Capabilities
+
+- **Three Server-Enforced Roles:** Dedicated Admin portal (`/admin/login`), Teacher/Judge authoring & moderation suite, and Student timed solve IDE.
+- **Self-Hosted Ephemeral Sandbox Runner:** Runs Python + compiled languages (C/C++, Java, JavaScript) inside disposable `--network=none`, `--read-only`, `--cap-drop=ALL`, non-root containers with CPU, memory, PID, compile, and output limits—while keeping `/var/run/docker.sock` completely inaccessible to the web application.
+- **Zero Hidden Test Leakage:** Hidden test inputs and expected outputs never leave the server—never sent to the browser, never mounted inside the execution sandbox (`stdin` pipe + outside comparison), and never sent to the LLM provider.
+- **AI Second Judge & AI Test Case Assistant:** Versioned CLEAR prompts with strict JSON schema validation, hardcoded-output & prompt-injection detection, automatic disagreement flagging, graceful offline fallback, and reference-solution-verified edge-case generation.
+- **Single-Command Docker Compose Stack:** PostgreSQL (named volume), Redis Queue, Web/API (multi-stage non-root), Background Workers, Isolated Sandbox Runner, and Mailpit dev mail catcher.
+
+---
+
+## Quick Start (Target Setup Workflow)
+
+> *Note: Implementation proceeds through Phases 0–10 in [PROJECT_PLAN.md](file:///d:/CodegradeAi/PROJECT_PLAN.md). Once Phase 0+ services are scaffolded, the platform runs end-to-end with the commands below.*
+
+### Prerequisites
+- **Docker Desktop** (or Docker Engine + Docker Compose v2). *Nothing else is required on the host machine.*
+
+### 1. Configure Environment Variables
+```bash
+cp .env.example .env
+# Set ADMIN_EMAIL, ADMIN_PASSWORD, SESSION_SECRET, and optional LLM_API_KEY in .env
+```
+
+### 2. Start the Entire Platform
+```bash
+docker compose up --build -d
+```
+
+### 3. Run Explicit Database Migrations
+```bash
+docker compose exec web <migration-command>
+```
+
+### 4. Seed the Database (Idempotent)
+```bash
+# Seed essentials only (Admin account from env vars + default platform settings):
+docker compose exec web <seed-command> --essentials
+
+# Seed full demo dataset (Admin, 2+ Judges, 10+ Students, 10 verified problems with 2+ public & 8+ hidden tests each, active timed test, and sample submissions):
+docker compose exec web <seed-command> --demo
+```
+
+### 5. Local Service Endpoints
+- **Student & Teacher Web App:** `http://localhost:3000`
+- **Admin Login Portal:** `http://localhost:3000/admin/login`
+- **Health Check (DB + Queue + Runner):** `http://localhost:3000/health`
+- **Mailpit Web UI (Captured Emails):** `http://localhost:8025`
+
+---
+
+## Running Automated Tests & 50-User Simulation
+
+All mandatory test suites run inside containers:
+
+```bash
+# Unit, API/RBAC, Hidden-Test-Leak, Mocked AI & Email tests + >=70% coverage report
+docker compose exec web <test-coverage-command>
+
+# Execution Engine Verdict Matrix & Malicious Sandbox Containment Suite
+docker compose exec web <runner-security-test-command>
+
+# End-to-End Browser Journey (Playwright)
+docker compose --profile test run --rm e2e
+
+# 50-Concurrent-User Simulation & Correctness Verification (<10s median verdict check)
+docker compose --profile sim run --rm simulator --users 50
+```
