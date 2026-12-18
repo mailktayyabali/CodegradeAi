@@ -1,10 +1,12 @@
 # Product Requirements Document (PRD)
 ## CodeGrade AI — Containerized Online Code Judge & AI Assessment Platform
 
-- **Document Status:** Baseline v1.0
+- **Document Status:** Baseline v1.1 (Synced post Phase 0–1)
 - **Course:** AI-Driven Software Development (PBL Project)
 - **Team Size:** 2 Engineers
+- **Locked Stack:** FastAPI + PostgreSQL 16 + Redis 7 + Next.js 15 (App Router, TypeScript, Tailwind CSS v4) + Mailpit
 - **Deployment Target:** Self-hosted single-command Docker Compose (`docker compose up`)
+- **Related Trackers:** [Extracted Features Matrix](file:///d:/CodegradeAi/docs/FEATURES.md) | [AI Decision Log](file:///d:/CodegradeAi/docs/DECISIONS.md)
 
 ---
 
@@ -73,11 +75,11 @@ The **Teacher/Judge always retains final authority**—disagreements between the
 ## 4. Detailed Functional Requirements
 
 ### FR-100: Authentication & Account Lifecycle
-- **FR-101 (Password Security):** Hash all passwords using Argon2id or bcrypt (cost $\ge 12$). Never store or log plaintext passwords.
-- **FR-102 (Dual Login Portals):** Provide a dedicated Admin login page (`/admin/login`) distinct from the Teacher/Student login page (`/login`).
-- **FR-103 (Email Verification & Password Reset):** Send time-limited, single-use signed tokens via email for account verification and forgot/reset password workflows.
-- **FR-104 (Session Security & Brute-Force Lockout):** Use HTTP-only, `SameSite`, secure session cookies/tokens with server-side revocation support. Enforce IP + account rate limiting and temporary account lockout (e.g., 15 minutes after 5 consecutive failed login attempts), logged to `audit_logs`.
-- **FR-105 (Bulk CSV Student Onboarding):** Admin can upload a CSV (`name,email,student_id,...`) to create/invite student accounts in bulk, receiving a row-by-row validation summary while welcome/invitation emails dispatch asynchronously.
+- **FR-101 (Password Security):** Hash all passwords using Argon2id (`argon2-cffi`). Never store or log plaintext passwords.
+- **FR-102 (Dual Login Portals):** Provide a dedicated Admin login page (`/admin/login` $\rightarrow$ `POST /api/auth/admin/login`) distinct from the Teacher/Student login page (`/login` $\rightarrow$ `POST /api/auth/login`) with strict server-side cross-portal rejection.
+- **FR-103 (Email Verification, Invites & Password Reset):** Send time-limited, single-use SHA-256-hashed tokens via email for account verification (`EMAIL_VERIFY`), invited onboarding (`/accept-invite`), and forgot/reset password (`PASSWORD_RESET`, revoking all active sessions on completion).
+- **FR-104 (Session Security & Brute-Force Lockout):** Use HTTP-only, `SameSite=lax` session cookies (`cg_session` backed by server `sessions` table) paired with per-session `X-CSRF-Token` header verification on mutations. Enforce IP rate limiting and temporary account lockout (`423 Locked` for `LOCKOUT_MINUTES` after `MAX_LOGIN_ATTEMPTS` consecutive failures), logged to `audit_logs`.
+- **FR-105 (Bulk CSV Student Onboarding):** Admin can upload a CSV (`email,full_name[,password]`) to create/invite student accounts in bulk, receiving a row-by-row `CREATED`/`SKIPPED`/`ERROR` summary while welcome/invitation emails dispatch asynchronously.
 
 ### FR-200: Problem Bank, Test Cases & Reference Verification
 - **FR-201 (Problem Schema):** Every problem stores: `title`, `statement` (Markdown), `input_format`, `output_format`, `constraints`, `difficulty` (`Easy` | `Medium` | `Hard`), `tags[]`, `time_limit_ms` (capped by Admin max), `memory_limit_mb` (capped by Admin max), `total_marks`, `comparison_mode`, `count_public_in_score` (boolean), `stop_on_first_fail` (boolean), `ai_weight_percent` ($0\text{–}100$), `judge_marking_notes` (for AI Judge), `starter_code` per language, and `status` (`DRAFT` | `PUBLISHED` | `ARCHIVED`).
@@ -203,7 +205,7 @@ stateDiagram-v2
 ```
 
 ### 6.2 Core Screen Inventory
-1. **Public / Auth:** `/login`, `/admin/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`
-2. **Admin Portal:** `/admin/dashboard` (Queue & Runner Monitor), `/admin/users` (CRUD + CSV Import), `/admin/settings` (Languages, Limits, AI, SMTP), `/admin/overview` (All Problems/Tests/Submissions), `/admin/audit-logs`, `/admin/email-logs`
-3. **Teacher Portal:** `/teacher/problems` (Question Bank), `/teacher/problems/:id/edit` (Markdown, Starter Code, Public/Hidden Tests, AI Test Assistant, Reference Verification), `/teacher/tests`, `/teacher/tests/:id/manage` (Submissions, Flagged Disagreements, Live Drafts, Integrity Timeline, Rejudge, Score Override, Release & CSV Export, Analytics)
-4. **Student Portal:** `/student/tests` (Assigned + Access-Code Join), `/student/tests/:testId/solve/:problemId` (Split-Pane IDE, Timer, Run/Custom Input, Live Submit), `/student/tests/:testId/results` (Submission History, Released Scores, Teacher & AI Feedback, Optional Leaderboard)
+1. **Public / Auth:** `/`, `/login`, `/admin/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`, `/accept-invite`, `/forbidden`
+2. **Admin Portal:** `/admin/dashboard` (Queue, Worker & Runner Monitor), `/admin/users` (CRUD + CSV Import), `/admin/settings` (Languages, Limits, AI, SMTP), `/admin/overview` (All Problems/Tests/Submissions — Phase 3–4), `/admin/audit-logs`, `/admin/email-logs`
+3. **Teacher Portal:** `/teacher` (Dashboard shell), `/teacher/problems` (Question Bank), `/teacher/problems/:id/edit` (Markdown, Starter Code, Public/Hidden Tests, AI Test Assistant, Reference Verification), `/teacher/tests`, `/teacher/tests/:id/manage` (Submissions, Flagged Disagreements, Live Drafts, Integrity Timeline, Rejudge, Score Override, Release & CSV Export, Analytics)
+4. **Student Portal:** `/student` (Dashboard shell), `/student/tests` (Assigned + Access-Code Join), `/student/tests/:testId/solve/:problemId` (Split-Pane IDE, Timer, Run/Custom Input, Live Submit), `/student/tests/:testId/results` (Submission History, Released Scores, Teacher & AI Feedback, Optional Leaderboard)

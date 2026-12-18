@@ -31,7 +31,42 @@
 
 ---
 
-### Entry #002 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #002 — Phase 0 & Phase 1 Implementation (FastAPI + PostgreSQL + Next.js 15 + Tailwind CSS)
+- **Date:** 2026-12-17
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Implement Phase 0 (Docker Compose topology, non-root multi-stage Dockerfiles, isolated runner skeleton, `/health`) and Phase 1 (PostgreSQL SQLAlchemy models, Alembic migration `0001_phase1_core`, Argon2id auth + separate Admin login + lockout + verification/reset/invite, Admin RBAC + CSV student import + platform settings + audit/email logs, background worker, Next.js 15 App Router UI).
+- **Prompt Summary:** Requested implementation of Phase 0 and Phase 1 using FastAPI, PostgreSQL, Next.js (App Router, TypeScript), and Tailwind CSS.
+- **Output Summary:** Built `docker-compose.yml` (8 services across `frontend_net`, `backend_net`, and internal `runner_net` with `docker-socket-proxy`), `backend/`, `runner/`, `frontend/`, Alembic migrations, essentials seeder (`app.cli.seed --essentials`), and 18 automated unit/API tests.
+- **What Was Wrong / Missing / Risky:**
+  1. Initial `runner/` test collection failed (`ModuleNotFoundError: No module named 'app'`) because `runner/pytest.ini` was omitted when `backend/pytest.ini` was created.
+  2. Default `DATABASE_URL` initially pointed to SQLite for local ease rather than PostgreSQL, and `ruff` flagged missing exception chaining (`raise ... from exc`) on validation errors.
+  3. In SQLite-backed unit tests, timezone-naive datetimes returned by SQLite needed normalization (`ensure_utc`) before comparison against UTC-aware `utcnow()`.
+- **How We Detected It:** Running `pytest`, `ruff check`, `alembic upgrade head`, and `npm run build` locally.
+- **What We Changed:**
+  - Added `runner/pytest.ini` (`pythonpath = .`) so `runner` tests resolve `app.*` cleanly.
+  - Set default `DATABASE_URL` in `backend/app/core/config.py` and `backend/alembic.ini` to PostgreSQL (`postgresql+psycopg://...`), keeping SQLite strictly for isolated pytest runs.
+  - Added `ensure_utc()` in `backend/app/api/deps.py` and explicit `from exc` chaining across `auth.py` and `admin.py`.
+
+---
+
+### Entry #003 — Feature Extraction, AI Decisions Log (`DECISIONS.md`) & Full Documentation Sync
+- **Date:** 2026-12-18
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Extract all project features into `docs/FEATURES.md`, create `docs/DECISIONS.md` (`ADR-001` through `ADR-011`) capturing every AI/architectural decision, and synchronize `README.md`, `PROJECT_PLAN.md`, `docs/PRD.md`, `docs/ARCHITECTURE_AND_SANDBOX.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, and `docs/AI_USAGE_LOG.md`.
+- **Prompt Summary:** Requested feature extraction, full documentation synchronization, an AI decisions log, and continuous AI log updates whenever changes occur.
+- **Output Summary:** Created `docs/FEATURES.md` (48 extracted features across 11 domains mapped to exact files/routes/tests) and `docs/DECISIONS.md` (11 ADRs + reusable template), synchronized all core specs to the locked FastAPI + PostgreSQL 16 + Next.js 15 App Router/TypeScript/Tailwind CSS v4 stack, and updated PR/contributing rules to enforce ongoing documentation sync.
+- **What Was Wrong / Missing / Risky:**
+  1. Earlier docs (`PROJECT_PLAN.md`, `docs/PRD.md`, `docs/ARCHITECTURE_AND_SANDBOX.md`) still listed flexible stack choices, omitted `sessions`/`auth_tokens` from the ER diagram, and used generic `web` service naming instead of `frontend`/`backend`.
+  2. There was no central ADR file (`docs/DECISIONS.md`) or feature-level implementation status matrix (`docs/FEATURES.md`).
+- **What We Changed / Verified:**
+  - Verified actual implemented routes, Alembic migration `0001_phase1_core_tables.py`, and `docker-compose.yml` service names directly against disk before updating every Markdown document.
+  - Populated real Case Studies #1 and #2 below from Phase 0 & Phase 1 findings.
+
+---
+
+### Entry #004 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -51,29 +86,42 @@
 
 > *Record at least 5 concrete bugs/vulnerabilities produced by AI tools during development, how you caught them, and your verified fix.*
 
-### Case Study #1 — `[e.g., Sandbox Mount / Tmpfs Execution or Docker Socket Exposure]`
-- **Date & Phase:** `Phase X (YYYY-MM-DD)`
-- **AI Tool Used:** `[Tool Name]`
-- **Prompt Given:** `[Prompt]`
+### Case Study #1 — Sandbox `tmpfs` `noexec` Flag Breaking Compiled Student Binaries
+- **Date & Phase:** `Phase 0 (2026-12-17)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Design the ephemeral Linux container sandbox flags for Python, C++, Java, and JavaScript submissions.
 - **Flawed AI Output:**
   ```text
-  [Snippet of insecure or broken AI code]
+  --read-only --tmpfs /workspace:rw,noexec,nosuid,size=64m
   ```
-- **Vulnerability / Bug Analysis:** `[Why it failed or created a security risk — e.g., mounted test cases inside container, forgot --memory-swap equal to --memory allowing swap thrashing, or left orphan containers on timeout]`
-- **How We Detected It:** `[e.g., Malicious memory-bomb / filesystem-hunt test in Phase 2/8]`
+- **Vulnerability / Bug Analysis:** While `noexec` strengthens defense against executing dropped scripts on writable partitions, C and C++ submissions compiled inside `/workspace` produce native ELF binaries in `/workspace` that **cannot execute** if `/workspace` is mounted `noexec` (every compiled C/C++ submission would fail with `Permission denied` / `RE`).
+- **How We Detected It:** Architecture & security flag review before writing the Phase 2 runner implementation.
 - **Verified Fix:**
   ```text
-  [Snippet of corrected code]
+  --read-only --tmpfs /workspace:rw,nosuid,nodev,size=32m --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001
   ```
+  (Recorded as `ADR-003` in `docs/DECISIONS.md` and updated in `docs/ARCHITECTURE_AND_SANDBOX.md`.)
 
-### Case Study #2 — `[e.g., Hidden Test Case Leak via Raw Runtime Error / Serializer]`
-- **Date & Phase:** `...`
-- **AI Tool Used:** `...`
-- **Prompt Given:** `...`
-- **Flawed AI Output:** `...`
-- **Vulnerability / Bug Analysis:** `...`
-- **How We Detected It:** `...`
-- **Verified Fix:** `...`
+### Case Study #2 — SQLite Timezone Mismatch, Missing `runner/pytest.ini`, and `passlib` Python 3.14 Incompatibility
+- **Date & Phase:** `Phase 1 (2026-12-17)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Implement FastAPI Argon2 authentication, account lockout, and isolated runner test suite.
+- **Flawed AI Output:**
+  ```python
+  # 1. Naive comparison against SQLite-persisted locked_until / expires_at:
+  if user.locked_until is not None and user.locked_until > utcnow():
+      ...
+  # 2. Missing runner/pytest.ini pythonpath config -> ImportError in runner/tests/test_health.py
+  ```
+- **Vulnerability / Bug Analysis:**
+  1. SQLite strips timezone offsets when reading `DateTime(timezone=True)` columns, causing `TypeError: can't compare offset-naive and offset-aware datetimes` in isolated tests if compared directly with `utcnow()`.
+  2. `runner/tests/test_health.py` failed collection (`ModuleNotFoundError: No module named 'app'`) because `runner/pytest.ini` lacked `pythonpath = .`.
+  3. Initial dependency planning also caught that `passlib` breaks on Python 3.13/3.14 due to the removed `crypt` stdlib module.
+- **How We Detected It:** Running `pytest` on both `backend/` and `runner/` locally on Python 3.14.6.
+- **Verified Fix:**
+  - Added `ensure_utc()` normalization in `backend/app/api/deps.py` (`ADR-008`).
+  - Added `runner/pytest.ini` with `pythonpath = .`.
+  - Used `argon2-cffi` directly instead of `passlib` (`ADR-004`).
 
 ### Case Study #3 — `[e.g., Race Condition Allowing Parallel Submissions Bypassing Rate Limit]`
 - **Date & Phase:** `...`

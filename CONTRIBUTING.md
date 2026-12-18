@@ -30,6 +30,9 @@ Before merging any Pull Request, the reviewing teammate must verify every item b
 - [ ] **Zero Hidden Test Data Exposure:** Student DTOs, logs, error payloads, sandbox mounts, and LLM payloads cannot leak hidden test `input` or `expected_output`.
 - [ ] **Container Compatibility:** Changes build and run cleanly inside `docker compose up --build` (no host-only dependencies).
 - [ ] **Tests Added & Passing:** Unit/integration tests cover new logic and backend line coverage stays $\ge 70\%$.
-- [ ] **Living Deliverables Updated:**
-  - Significant AI usage (and any wrong/insecure AI suggestions caught!) appended to [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md).
-  - New verification scenarios updated in [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md).
+- [ ] **Living Deliverables & Documentation Sync Policy (Mandatory on Every Change):**
+  - Update [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md) whenever a feature's status, endpoints, UI routes, or test references change.
+  - Record every significant AI or architectural decision in [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md) (`ADR-XXX`).
+  - Append every significant AI interaction (and any wrong/insecure AI suggestions caught!) to [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md).
+  - Update verification results in [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md).
+  - Sync [README.md](file:///d:/CodegradeAi/README.md), [docs/PRD.md](file:///d:/CodegradeAi/docs/PRD.md), [docs/ARCHITECTURE_AND_SANDBOX.md](file:///d:/CodegradeAi/docs/ARCHITECTURE_AND_SANDBOX.md), or [PROJECT_PLAN.md](file:///d:/CodegradeAi/PROJECT_PLAN.md) whenever setup commands, screens, or schema change.

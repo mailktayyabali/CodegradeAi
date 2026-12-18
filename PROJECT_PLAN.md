@@ -46,14 +46,14 @@ flowchart LR
     Runner --> Sandbox["Ephemeral Sandbox Container\n(--network none, read-only rootfs,\nnon-root, cap-drop ALL, resource limits)"]
 ```
 
-### Recommended Tech Stack (Flexible per Section 1)
-You may use any web stack, provided everything runs via `docker compose up`:
-- **Frontend:** Next.js / React (Vite) + Tailwind CSS + **Monaco Editor** (split-pane solve view)
-- **Backend API & Workers:** Python (**FastAPI** + SQLAlchemy/Alembic + Celery/ARQ) *or* Node.js (**NestJS/Express** + Prisma + BullMQ)
-- **Database & Queue:** **PostgreSQL 16** (primary store) + **Redis 7** (job queue, rate limiting, live submission pub/sub)
-- **Execution Engine:** **Option A (Preferred)** — Custom isolated Runner microservice spawning ephemeral Docker containers from prebuilt language images (`python:3.12-slim`, `gcc:13` for C/C++, `eclipse-temurin:21` for Java, `node:20-slim` for JS), communicating over an internal-only Docker network so the Web App has zero Docker socket access.
+### Locked Tech Stack (Implemented)
+The platform is standardized on the following self-hosted stack orchestrated via `docker compose up`:
+- **Frontend:** **Next.js 15** (App Router, TypeScript) + **Tailwind CSS v4** + **Monaco Editor** (split-pane solve view in Phase 4)
+- **Backend API & Workers:** **FastAPI** (Python 3.12 in Docker) + SQLAlchemy 2.0 + Alembic + `psycopg` v3 + `argon2-cffi`
+- **Database & Queue:** **PostgreSQL 16** (primary store, named volume `pgdata`) + **Redis 7** (job queue, rate limiting, worker heartbeats)
+- **Execution Engine:** **Option A (Custom Isolated Runner)** — Minimal `runner/` FastAPI service communicating with `tecnativa/docker-socket-proxy` over an internal-only `runner_net` so `backend` and `worker` have **zero** Docker socket access; ephemeral language containers (`python:3.12-slim`, `gcc:13`, `eclipse-temurin:21`, `node:20-slim`)
 - **Mail Catcher:** **Mailpit** container (`smtp:1025`, web UI `:8025`)
-- **Testing & QA:** Vitest/Pytest (unit/integration), **Playwright** (E2E), **k6** or **Locust** (50-user simulation), **OWASP ZAP** (security baseline), **Trivy** (image/dependency scan).
+- **Testing & QA:** `pytest` + `pytest-cov` + `ruff` (backend/runner), ESLint + `next build` (frontend), **Playwright** (E2E), **k6/Locust** (50-user simulation), **OWASP ZAP** (security baseline), **Trivy** (image/dependency scan)
 
 ---
 
@@ -61,11 +61,11 @@ You may use any web stack, provided everything runs via `docker compose up`:
 
 ### 2.1 Project Rules & Constraints
 - [ ] Team of **exactly 2 students**; proper Git workflow with branches, pull requests, and commits from both members.
-- [ ] Single-command startup: `docker compose up` (nothing installed on host except Docker).
-- [ ] Real relational database (**PostgreSQL**).
-- [ ] Self-hosted code execution inside Docker Compose (no external compiler APIs).
-- [ ] No hardcoded secrets or passwords anywhere in Git; `.env.example` documenting every variable.
-- [ ] Continuous **AI Usage Log** recording every significant AI interaction.
+- [x] Single-command startup topology defined in `docker-compose.yml` (`docker compose up`; live container test pending Docker Desktop on host).
+- [x] Real relational database (**PostgreSQL 16** + Alembic migrations).
+- [ ] Self-hosted code execution inside Docker Compose (Phase 2; `runner` skeleton implemented in Phase 0).
+- [x] No hardcoded secrets or passwords in Git; `.env.example` documents every setting.
+- [x] Continuous **AI Usage Log** (`docs/AI_USAGE_LOG.md`), **AI Decisions Log** (`docs/DECISIONS.md`), and **Features Matrix** (`docs/FEATURES.md`) actively maintained.
 
 ### 2.2 Users & Server-Enforced Roles
 | Role | Required Capabilities |
@@ -96,7 +96,7 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 0: Project Setup, Architecture & DevOps Skeleton
+### Phase 0: Project Setup, Architecture & DevOps Skeleton `[COMPLETED — Local Verification; Docker Run Pending Host Docker]`
 **Goal:** Establish the repository, Docker Compose topology, database connectivity, mail catcher, health endpoints, and documentation logs so `docker compose up` works from Day 1.
 
 #### Key Tasks
@@ -119,11 +119,11 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 1: Database Schema, Authentication, RBAC & Admin Core
+### Phase 1: Database Schema, Authentication, RBAC & Admin Core `[COMPLETED]`
 **Goal:** Deliver complete user management, secure sessions, background email infrastructure, server-enforced roles, and the Admin control panel.
 
 #### Key Tasks
-1. Design and run containerized DB migrations for core tables: `users`, `sessions`, `platform_settings`, `audit_logs`, `email_logs`.
+1. Design and run containerized DB migrations for core tables: `users`, `sessions`, `auth_tokens`, `platform_settings`, `audit_logs`, `email_logs`.
 2. Implement authentication:
    - Argon2/bcrypt password hashing, secure session/cookie management, CSRF/XSS/security headers.
    - Separate `/admin/login` flow vs standard `/login` & `/register` flows.
@@ -382,12 +382,16 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 ## 4. Continuous Deliverables Tracked Across All Phases
 
 > [!IMPORTANT]
-> Do **not** wait until Phase 10 to write your logs. Update these three artifacts in every Pull Request:
+> Do **not** wait until Phase 10 to write your logs. Update these living artifacts in **every** Pull Request or architectural change:
 
-1. **`docs/AI_USAGE_LOG.md` (Section 7):**
+1. **`docs/FEATURES.md` (Feature Status Tracker):**
+   - Keep `IMPLEMENTED` / `PARTIAL` / `PLANNED` status, API endpoints, UI routes, and test references synchronized with the codebase.
+2. **`docs/DECISIONS.md` (AI & Architecture Decision Log):**
+   - Record every significant AI-made or team-verified decision (`ADR-XXX`), options considered, rationale, trade-offs, and affected files.
+3. **`docs/AI_USAGE_LOG.md` (Section 7):**
    - Log date, AI tool, task, exact prompt, output summary, what was wrong/insecure/missing, and your manual fix.
    - Flag your top **5+ AI failure/security hallucination cases** as they happen (especially in Docker sandbox flags, RBAC checks, and async race conditions).
-2. **`docs/TEST_CASE_DOCUMENT.md` (Section 6):**
+4. **`docs/TEST_CASE_DOCUMENT.md` (Section 6):**
    - Maintain the structured verification table (`ID | Requirement | Steps | Expected | Actual | Pass/Fail | AI-Generated? | Human Corrections`).
-3. ** Balanced Git History (Section 1 & 9):**
+5. **Balanced Git History (Section 1 & 9):**
    - Work strictly via feature branches (`feat/phase2-sandbox-runner`, `feat/phase4-solve-view`) and review each other's Pull Requests so both team members have clear, substantive commit histories across the repository.

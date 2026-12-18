@@ -10,12 +10,25 @@ A complete, self-hosted online coding judge and exam platform built for **AI-Dri
 | :--- | :--- |
 | [PROJECT_PLAN.md](file:///d:/CodegradeAi/PROJECT_PLAN.md) | Master 11-phase roadmap (`Phase 0` – `Phase 10`), requirements checklist, and 2-student work split |
 | [docs/PRD.md](file:///d:/CodegradeAi/docs/PRD.md) | Complete Product Requirements Document (personas, FRs, NFRs, scoring formulas, state machines, UI map) |
+| [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md) | Extracted feature matrix (`FEAT-001`–`FEAT-1009`) tracking implementation status, endpoints, UI routes & tests |
+| [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md) | AI & Architecture Decision Log (`ADR-001`+) capturing every design choice, rationale & trade-off |
 | [docs/ARCHITECTURE_AND_SANDBOX.md](file:///d:/CodegradeAi/docs/ARCHITECTURE_AND_SANDBOX.md) | Container network isolation, Docker socket risk & mitigation, sandbox flags, ER database schema |
 | [docs/PROMPT_ENGINEERING_SPEC.md](file:///d:/CodegradeAi/docs/PROMPT_ENGINEERING_SPEC.md) | CLEAR prompt design, strict JSON validation schemas, prompt-injection defense, fallback state machine |
 | [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md) | Mandatory Section 6 test matrix (Unit, RBAC, Hidden-Leak, Verdicts, Malicious, Mocked AI, E2E, ZAP, 50-User Sim) |
 | [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md) | Mandatory Section 7 running AI interaction log, 5+ AI bug case studies, 2-tool comparison, prompt evolution |
 | [docs/RESPONSIBLE_AI_AND_SECURITY_REPORT.md](file:///d:/CodegradeAi/docs/RESPONSIBLE_AI_AND_SECURITY_REPORT.md) | Mandatory Section 8 report structure (fairness study, privacy, oversight, sandbox threat model, ZAP audit) |
-| [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md) | Two-student Git branching, commit standards, and security/documentation PR checklist |
+| [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md) | Two-student Git branching, commit standards, and mandatory living-documentation sync rules |
+
+---
+
+## Current Build Status (Locked Stack)
+
+- **Stack:** **FastAPI** (Python) + **PostgreSQL 16** (SQLAlchemy 2.0 + Alembic + `psycopg` v3) + **Redis 7** + **Next.js 15** (App Router, TypeScript, **Tailwind CSS v4**) + **Isolated Runner** + **Mailpit**.
+- **Completed Phases:**
+  - **Phase 0 (`DONE`):** 8-service `docker-compose.yml` topology across isolated networks (`frontend_net`, `backend_net`, internal `runner_net`), multi-stage non-root Dockerfiles, `.env.example`, `/health` readiness probes, and `runner` skeleton.
+  - **Phase 1 (`DONE`):** PostgreSQL schema + Alembic migration (`0001_phase1_core`), Argon2id auth, separate Admin login portal, brute-force lockout, verification/reset/invite email workflows, Admin portal (Users + CSV Import, Settings, Audit Logs, Email Logs, System Monitor), background email worker, and `--essentials` seeder.
+  - **Local Verification:** `backend` `pytest` 17/17 passed (86% coverage), `ruff` clean, `runner` `pytest` 1/1 passed, `alembic upgrade head` verified, Next.js `npm run lint` + `npm run build` (19 routes) passed. *(Live `docker compose up` runtime requires Docker Desktop on host.)*
+- **Living Docs Sync Policy:** Every change must keep [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md), [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md), [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md), and [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md) synchronized. See [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md).
 
 ---
 
@@ -49,21 +62,22 @@ docker compose up --build -d
 
 ### 3. Run Explicit Database Migrations
 ```bash
-docker compose exec web <migration-command>
+docker compose exec backend alembic upgrade head
 ```
 
 ### 4. Seed the Database (Idempotent)
 ```bash
 # Seed essentials only (Admin account from env vars + default platform settings):
-docker compose exec web <seed-command> --essentials
+docker compose exec backend python -m app.cli.seed --essentials
 
-# Seed full demo dataset (Admin, 2+ Judges, 10+ Students, 10 verified problems with 2+ public & 8+ hidden tests each, active timed test, and sample submissions):
-docker compose exec web <seed-command> --demo
+# Seed full demo dataset (Admin, 2+ Judges, 10+ Students, 10 verified problems with 2+ public & 8+ hidden tests each, active timed test, and sample submissions — Phase 7):
+docker compose exec backend python -m app.cli.seed --demo
 ```
 
 ### 5. Local Service Endpoints
-- **Student & Teacher Web App:** `http://localhost:3000`
+- **Student & Teacher Web App (Next.js):** `http://localhost:3000`
 - **Admin Login Portal:** `http://localhost:3000/admin/login`
+- **FastAPI Direct Docs (Dev only):** `http://localhost:8000/api/docs`
 - **Health Check (DB + Queue + Runner):** `http://localhost:3000/health`
 - **Mailpit Web UI (Captured Emails):** `http://localhost:8025`
 
@@ -74,15 +88,18 @@ docker compose exec web <seed-command> --demo
 All mandatory test suites run inside containers:
 
 ```bash
-# Unit, API/RBAC, Hidden-Test-Leak, Mocked AI & Email tests + >=70% coverage report
-docker compose exec web <test-coverage-command>
+# Backend Unit, API/RBAC, Auth, CSV Import, Email & Seed tests + >=70% coverage report
+docker compose exec backend pytest --cov=app --cov-report=term-missing
 
-# Execution Engine Verdict Matrix & Malicious Sandbox Containment Suite
-docker compose exec web <runner-security-test-command>
+# Isolated Runner Health & Sandbox Containment Suite
+docker compose exec runner pytest
 
-# End-to-End Browser Journey (Playwright)
+# Frontend Lint & Production Build Check
+docker compose exec frontend npm run lint
+
+# End-to-End Browser Journey (Playwright — Phase 8)
 docker compose --profile test run --rm e2e
 
-# 50-Concurrent-User Simulation & Correctness Verification (<10s median verdict check)
+# 50-Concurrent-User Simulation & Correctness Verification (<10s median verdict check — Phase 8)
 docker compose --profile sim run --rm simulator --users 50
 ```

@@ -11,24 +11,25 @@ To satisfy the strict security rule that **the web application must not have acc
 ```mermaid
 flowchart TB
     subgraph PublicNet["frontend_net (Exposed Ports)"]
-        Web["web (Web UI + REST/WS API)\nNon-root user | Port 3000/8000"]
+        Frontend["frontend (Next.js 15 UI + /api proxy)\nNon-root nextjs | Port 3000"]
+        Backend["backend (FastAPI REST API)\nNon-root appuser | Port 8000"]
         Mail["mailpit (Dev SMTP & UI)\nSMTP 1025 | UI 8025"]
     end
 
     subgraph DataNet["backend_net (Internal Only)"]
-        DB[("postgres:16\nNamed Volume pgdata")]
-        Redis[("redis:7\nJob Queue & Pub/Sub")]
-        Worker["worker (Execution, AI & Email Jobs)\nNon-root user | Outbound HTTPS for LLM"]
+        DB[("postgres:16-alpine\nNamed Volume pgdata")]
+        Redis[("redis:7-alpine\nNamed Volume redisdata")]
+        Worker["worker (Execution, AI & Email Jobs)\nNon-root appuser | Outbound HTTPS for LLM"]
     end
 
     subgraph SandboxControlNet["runner_net (Internal Only — Isolated)"]
-        Runner["runner (Minimal Sandbox Spawner)\nInternal RPC/HTTP only"]
-        Proxy["docker-socket-proxy ( Restricted API )\nPOST containers/create, start, wait, kill, stop\nBLOCKS volumes, host mounts, privileged, network"]
+        Runner["runner (Minimal Sandbox Spawner)\nNon-root runneruser | Port 8001"]
+        Proxy["docker-socket-proxy (Restricted API)\nCONTAINERS=1, IMAGES=1, POST=1\nBLOCKS volumes, networks, exec, privileged"]
     end
 
-    Web --> DB
-    Web --> Redis
-    Web --> Mail
+    Frontend --> Backend
+    Backend --> DB
+    Backend --> Redis
     Worker --> DB
     Worker --> Redis
     Worker --> Mail
@@ -39,9 +40,9 @@ flowchart TB
 ### 1.1 Risk Documentation & Mitigation for Container Control (Section 3.4 Mandate)
 - **The Risk:** Any process with unrestricted write access to `/var/run/docker.sock` effectively holds `root` privileges on the host machine (for example, by mounting `/` into a privileged container). If the Web Application mounted the Docker socket and suffered an RCE or SSRF vulnerability, an attacker could compromise the host and steal all hidden test cases and database secrets.
 - **How We Reduce the Risk:**
-  1. **Zero Socket Access in `web` and `worker`:** Neither the `web` container nor the `worker` container mounts `/var/run/docker.sock`.
+  1. **Zero Socket Access in `frontend`, `backend`, and `worker`:** None of the web/API or worker containers mount `/var/run/docker.sock`.
   2. **Minimal Dedicated `runner` Service:** Only the tiny, single-purpose `runner` service sits on `runner_net`. It exposes a single internal schema-validated `/execute` endpoint receiving `{ language, source_code, stdin_cases[], limits }`—it has **no database credentials, no LLM API keys, no application secrets, and no stored hidden expected outputs**.
-  3. **Socket Proxy / Restricted Daemon Capabilities:** Putting a read/filter layer (`tecnativa/docker-socket-proxy` or rootless Docker / gVisor `runsc` where supported) between `runner` and the Docker Engine blocks `VOLUMES`, `PRIVILEGED`, `NETWORKS`, `EXEC`, and host bind-mounts at the API level.
+  3. **Socket Proxy / Restricted Daemon Capabilities:** Putting `tecnativa/docker-socket-proxy` on internal `runner_net` between `runner` and the Docker Engine blocks `VOLUMES`, `PRIVILEGED`, `NETWORKS`, `EXEC`, `SERVICES`, `SWARM`, `NODES`, and `TASKS` at the API level.
   4. **Stdin-Only Execution:** Test inputs are piped over `stdin` into the ephemeral container; expected outputs never leave `worker` memory, so even inside `runner` or the ephemeral container there are **zero expected output files** to discover.
 
 ---
@@ -69,6 +70,8 @@ Every student `Run` or `Submit` spawns a disposable container from a prebuilt la
 
 ```mermaid
 erDiagram
+    USERS ||--o{ SESSIONS : holds
+    USERS ||--o{ AUTH_TOKENS : verifies
     USERS ||--o{ SUBMISSIONS : submits
     USERS ||--o{ CODE_DRAFTS : autosaves
     USERS ||--o{ AUDIT_LOGS : triggers
@@ -89,22 +92,26 @@ erDiagram
 ```
 
 ### 3.1 Key Tables Overview
-1. **`users`**: `id (UUID)`, `email (UNIQUE)`, `password_hash`, `full_name`, `role (ADMIN|TEACHER|STUDENT)`, `is_active`, `email_verified_at`, `failed_login_count`, `locked_until`, `created_at`.
-2. **`platform_settings`** *(Singleton/Key-Value)*: `enabled_languages[]`, `max_time_limit_ms`, `max_memory_limit_mb`, `ai_enabled (BOOL)`, `max_runs_per_minute`, `smtp_config_overrides`.
-3. **`problems`**: `id`, `author_id`, `title`, `slug`, `statement_md`, `input_format_md`, `output_format_md`, `constraints_md`, `difficulty`, `tags[]`, `time_limit_ms`, `memory_limit_mb`, `total_marks`, `comparison_mode`, `float_tolerance`, `count_public_in_score`, `stop_on_first_fail`, `ai_weight_percent`, `judge_marking_notes`, `status (DRAFT|PUBLISHED|ARCHIVED)`, `reference_verified_at`.
-4. **`problem_starter_codes`**: `id`, `problem_id`, `language`, `code`.
-5. **`reference_solutions`**: `id`, `problem_id`, `language`, `source_code`, `last_verified_status`, `verification_report_json`.
-6. **`test_cases`** *(Strict Server-Side Access Rule)*: `id`, `problem_id`, `ordinal`, `is_public (BOOL)`, `weight`, `input_text`, `expected_output_text`, `explanation`.
-7. **`tests`**: `id`, `creator_id`, `title`, `description`, `opens_at`, `closes_at`, `duration_minutes`, `allowed_languages[]`, `max_submissions_per_problem`, `scoring_mode (PARTIAL|ALL_OR_NOTHING)`, `aggregation_mode (BEST|LAST)`, `wrong_attempt_penalty`, `access_code (UNIQUE)`, `access_password_hash`, `results_released_at`, `show_leaderboard`, `show_ai_feedback`.
-8. **`test_problems`**: `test_id`, `problem_id`, `display_order`, `marks_override`.
-9. **`test_enrollments`**: `id`, `test_id`, `student_id`, `started_at`, `expires_at` *(server clock)*, `submitted_at`, `auto_submitted (BOOL)`.
-10. **`code_drafts`**: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `updated_at`.
-11. **`submissions`**: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `status (QUEUED|RUNNING|FINISHED)`, `verdict (AC|WA|CE|RE|TLE|MLE|OLE|IE)`, `passed_count`, `total_count`, `peak_time_ms`, `peak_memory_kb`, `compile_output`, `exec_score`, `ai_score`, `combined_score`, `override_score`, `teacher_feedback`, `flagged_for_review (BOOL)`, `flag_reasons[]`, `retry_count`, `created_at`, `judged_at`.
-12. **`submission_case_results`**: `id`, `submission_id`, `test_case_id`, `is_public`, `verdict`, `time_ms`, `memory_kb`, `actual_output` *(stored for Teacher review; **never** serialized to Student if `is_public == false`)*.
-13. **`ai_evaluations`**: `id`, `submission_id`, `status (COMPLETED|UNAVAILABLE|SKIPPED)`, `model_name`, `prompt_version`, `assessment`, `score`, `confidence`, `reasoning`, `detected_issues_json`, `time_complexity`, `space_complexity`, `quality_notes`, `raw_response`, `created_at`.
-14. **`integrity_events`**: `id`, `test_id`, `student_id`, `problem_id`, `event_type (TAB_HIDDEN|WINDOW_BLUR|PASTE|FULLSCREEN_EXIT)`, `metadata_json`, `occurred_at`.
-15. **`audit_logs`**: `id`, `actor_id`, `action`, `target_type`, `target_id`, `metadata_json`, `ip_address`, `created_at`.
-16. **`email_logs`**: `id`, `recipient_email`, `template_type`, `subject`, `status (QUEUED|SENT|FAILED)`, `attempt_count`, `last_error`, `sent_at`.
+*(Tables marked `Implemented` exist in Alembic migration `0001_phase1_core`; remaining tables arrive in Phases 2–6.)*
+
+1. **`users`** *(Implemented)*: `id (GUID/UUID)`, `email (UNIQUE)`, `password_hash`, `full_name`, `role (ADMIN|TEACHER|STUDENT)`, `is_active`, `email_verified_at`, `failed_login_count`, `locked_until`, `created_at`, `updated_at`.
+2. **`sessions`** *(Implemented)*: `id (GUID/UUID)`, `user_id`, `token_hash (UNIQUE)`, `csrf_token`, `ip_address`, `user_agent`, `expires_at`, `revoked_at`, `created_at`.
+3. **`auth_tokens`** *(Implemented)*: `id (GUID/UUID)`, `user_id`, `token_type (EMAIL_VERIFY|PASSWORD_RESET|ACCOUNT_INVITE)`, `token_hash (UNIQUE)`, `expires_at`, `used_at`, `created_at`.
+4. **`platform_settings`** *(Implemented — Singleton `id=1`)*: `enabled_languages (JSON)`, `max_time_limit_ms`, `max_memory_limit_mb`, `max_runs_per_minute`, `ai_enabled (BOOL)`, `smtp_host`, `smtp_port`, `smtp_from_email`, `smtp_from_name`, `smtp_use_tls`, `updated_at`, `updated_by_id`.
+5. **`audit_logs`** *(Implemented)*: `id (GUID/UUID)`, `actor_id`, `actor_email`, `actor_role`, `action`, `target_type`, `target_id`, `metadata_json`, `ip_address`, `created_at`.
+6. **`email_logs`** *(Implemented)*: `id (GUID/UUID)`, `recipient_email`, `template_type`, `subject`, `body_html`, `body_text`, `status (QUEUED|SENT|FAILED)`, `attempt_count`, `max_attempts`, `last_error`, `next_retry_at`, `created_at`, `sent_at`.
+7. **`problems`** *(Phase 3)*: `id`, `author_id`, `title`, `slug`, `statement_md`, `input_format_md`, `output_format_md`, `constraints_md`, `difficulty`, `tags[]`, `time_limit_ms`, `memory_limit_mb`, `total_marks`, `comparison_mode`, `float_tolerance`, `count_public_in_score`, `stop_on_first_fail`, `ai_weight_percent`, `judge_marking_notes`, `status (DRAFT|PUBLISHED|ARCHIVED)`, `reference_verified_at`.
+8. **`problem_starter_codes`** *(Phase 3)*: `id`, `problem_id`, `language`, `code`.
+9. **`reference_solutions`** *(Phase 3)*: `id`, `problem_id`, `language`, `source_code`, `last_verified_status`, `verification_report_json`.
+10. **`test_cases`** *(Phase 3 — Strict Server-Side Access Rule)*: `id`, `problem_id`, `ordinal`, `is_public (BOOL)`, `weight`, `input_text`, `expected_output_text`, `explanation`.
+11. **`tests`** *(Phase 4)*: `id`, `creator_id`, `title`, `description`, `opens_at`, `closes_at`, `duration_minutes`, `allowed_languages[]`, `max_submissions_per_problem`, `scoring_mode (PARTIAL|ALL_OR_NOTHING)`, `aggregation_mode (BEST|LAST)`, `wrong_attempt_penalty`, `access_code (UNIQUE)`, `access_password_hash`, `results_released_at`, `show_leaderboard`, `show_ai_feedback`.
+12. **`test_problems`** *(Phase 4)*: `test_id`, `problem_id`, `display_order`, `marks_override`.
+13. **`test_enrollments`** *(Phase 4)*: `id`, `test_id`, `student_id`, `started_at`, `expires_at` *(server clock)*, `submitted_at`, `auto_submitted (BOOL)`.
+14. **`code_drafts`** *(Phase 4)*: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `updated_at`.
+15. **`submissions`** *(Phase 2/4/6)*: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `status (QUEUED|RUNNING|FINISHED)`, `verdict (AC|WA|CE|RE|TLE|MLE|OLE|IE)`, `passed_count`, `total_count`, `peak_time_ms`, `peak_memory_kb`, `compile_output`, `exec_score`, `ai_score`, `combined_score`, `override_score`, `teacher_feedback`, `flagged_for_review (BOOL)`, `flag_reasons[]`, `retry_count`, `created_at`, `judged_at`.
+16. **`submission_case_results`** *(Phase 2/4)*: `id`, `submission_id`, `test_case_id`, `is_public`, `verdict`, `time_ms`, `memory_kb`, `actual_output` *(stored for Teacher review; **never** serialized to Student if `is_public == false`)*.
+17. **`ai_evaluations`** *(Phase 5)*: `id`, `submission_id`, `status (COMPLETED|UNAVAILABLE|SKIPPED)`, `model_name`, `prompt_version`, `assessment`, `score`, `confidence`, `reasoning`, `detected_issues_json`, `time_complexity`, `space_complexity`, `quality_notes`, `raw_response`, `created_at`.
+18. **`integrity_events`** *(Phase 4)*: `id`, `test_id`, `student_id`, `problem_id`, `event_type (TAB_HIDDEN|WINDOW_BLUR|PASTE|FULLSCREEN_EXIT)`, `metadata_json`, `occurred_at`.
 
 ---
 
