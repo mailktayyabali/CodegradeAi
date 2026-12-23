@@ -12,4 +12,4 @@ def test_runner_health() -> None:
     assert payload["service"] == "runner"
     assert payload["sandbox_ready"] is True
     assert isinstance(payload["docker_proxy_configured"], bool)
-    assert set(payload["supported_languages"]) == {"python", "cpp", "java", "javascript"}
+    assert set(payload["supported_languages"]) == {"python", "c", "cpp", "java", "javascript"}
