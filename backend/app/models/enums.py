@@ -26,3 +26,27 @@ class EmailTemplateType(StrEnum):
     TEST_ASSIGNED = "TEST_ASSIGNED"
     SUBMISSION_RECEIVED = "SUBMISSION_RECEIVED"
     RESULTS_RELEASED = "RESULTS_RELEASED"
+
+
+class ComparisonMode(StrEnum):
+    IGNORE_TRAILING_WHITESPACE = "IGNORE_TRAILING_WHITESPACE"
+    EXACT = "EXACT"
+    TOKEN = "TOKEN"
+    FLOAT_TOLERANCE = "FLOAT_TOLERANCE"
+
+
+class SubmissionStatus(StrEnum):
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    FINISHED = "FINISHED"
+
+
+class Verdict(StrEnum):
+    AC = "AC"
+    WA = "WA"
+    CE = "CE"
+    RE = "RE"
+    TLE = "TLE"
+    MLE = "MLE"
+    OLE = "OLE"
+    IE = "IE"
