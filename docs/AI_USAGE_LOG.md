@@ -66,7 +66,27 @@
 
 ---
 
-### Entry #004 — Pre-Phase-2 Audit & Phase 1 Wiring Repair
+### Entry #004 — Live Docker Desktop Bring-Up, PostgreSQL Migration & Proxy Debugging
+- **Date:** 2026-12-18
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Create `.dockerignore` files, build and boot all 8 containers via `docker compose up --build -d`, run PostgreSQL `alembic upgrade head`, verify `http://localhost:3000/health` + `/api/auth/me` + Mailpit + socket isolation.
+- **Prompt Summary:** Installed Docker Desktop and asked to build images and start the project while keeping `.env` ignored by Git.
+- **Output Summary:** Added `.dockerignore` files, resolved 3 real integration bugs during live container bring-up (missing `<AuthProvider>` in `layout.tsx`, duplicated `POSTGRES_PASSWORD`/`DATABASE_URL` mismatch, and Next.js build-time `rewrites()` baking `localhost:8000`), restored Phase 1 shared files after split commits, verified all 8 containers healthy, migrated PostgreSQL (`0001_phase1_core`), and verified `http://localhost:3000/health` (`200 OK`) and `http://localhost:3000/api/auth/me` (`401`).
+- **What Was Wrong / Missing / Risky:**
+  1. `frontend/src/app/layout.tsx` lacked `<AuthProvider>`, crashing clean Docker `next build` on `/login`.
+  2. `docker-compose.yml` duplicated the DB password in `DATABASE_URL` separately from `POSTGRES_PASSWORD`.
+  3. `next.config.ts` `rewrites()` evaluated `INTERNAL_API_URL` at build time rather than runtime, returning `500 ECONNREFUSED` from `http://localhost:3000/health`.
+  4. `.env.example` `ADMIN_PASSWORD` placeholder lacked a digit, which triggers password-strength rejection during `seed --essentials`.
+- **What We Changed / Verified:**
+  - Wrapped `{children}` with `<AuthProvider>` in `frontend/src/app/layout.tsx`.
+  - Switched Compose/Settings to single-source `POSTGRES_*` URL assembly (`ADR-013`) and direct `create_engine` in `alembic/env.py`.
+  - Replaced `next.config.ts` `rewrites()` with runtime Route Handlers (`ADR-014`).
+  - Updated `.env.example` `ADMIN_PASSWORD` placeholder to include digits; verified `alembic upgrade head` on live PostgreSQL, `http://localhost:3000/health` (`200 OK`), and `17/17` local `pytest` + `ruff` + `npm run lint`.
+
+---
+
+### Entry #005 — Pre-Phase-2 Audit & Phase 1 Wiring Repair
 - **Date:** 2026-12-24
 - **Team Member:** Team + AI Assistant
 - **AI Tool / Model:** Google Antigravity
@@ -78,16 +98,16 @@
   3. `backend/app/api/deps.py` compared `X-CSRF-Token` with `!=` instead of constant-time `secrets.compare_digest`.
   4. `backend/tests/conftest.py` lacked the test helpers imported by 4 test modules.
 - **How We Detected It:** Direct inspection of `main.py`, `deps.py`, `worker/main.py`, and `conftest.py` before starting Phase 2.
-- **What We Changed:** Minimal targeted repairs on those 4 files as Commit 1 on branch `feat/phase2-sandbox-runner` before writing Phase 2 code.
+- **What We Changed:** Minimal targeted repairs on those 4 files before writing Phase 2 code.
 
 ---
 
-### Entry #005 — Phase 2 Sandboxed Execution Engine, Comparators & Queue Worker
+### Entry #006 — Phase 2 Sandboxed Execution Engine, Comparators & Queue Worker
 - **Date:** 2026-12-24
 - **Team Member:** Team + AI Assistant
 - **AI Tool / Model:** Google Antigravity
 - **Task:** Implement Phase 2 across small, atomic commits: prebuilt sandbox runtime images (`runner/sandboxes/`), isolated ephemeral Docker runner (`runner/app/`), 4 output comparators + 8-verdict mapper + hidden-stderr redactor, `submissions`/`submission_case_results` migration `0002_phase2_submissions`, atomic judge worker with `IE` retries & stuck-job reaper, and live Admin queue monitor.
-- **Output Summary:** Added `runner/sandboxes/{run.sh,build.sh}` + 4 non-root Dockerfiles, `runner/app/{schemas,languages,sandbox,main}.py`, `backend/app/services/{comparators,verdict_service,runner_client,judge_worker}.py`, `backend/app/models/submission.py`, Alembic `0002_phase2_submissions.py`, wired `judging_queue` in `backend/app/api/admin.py`, and recorded `ADR-012` through `ADR-016` in `docs/DECISIONS.md`.
+- **Output Summary:** Added `runner/sandboxes/{run.sh,build.sh}` + 4 non-root Dockerfiles, `runner/app/{schemas,languages,sandbox,main}.py`, `backend/app/services/{comparators,verdict_service,runner_client,judge_worker}.py`, `backend/app/models/submission.py`, Alembic `0002_phase2_submissions.py`, wired `judging_queue` in `backend/app/api/admin.py`, and recorded `ADR-015` through `ADR-019` in `docs/DECISIONS.md`.
 - **What Was Wrong / Risky Caught During Review:**
   1. Initial design considered `docker put_archive` into `/workspace`, which gets masked by the runtime `tmpfs` mount and fails on `--read-only` rootfs.
   2. Initial `run.sh` draft needed `3<&-` during compilation so C/C++ `#include "/proc/self/fd/3"` could not read test `stdin` during compile time.
@@ -98,7 +118,7 @@
 
 ---
 
-### Entry #006 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #007 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -155,7 +175,27 @@
   - Added `runner/pytest.ini` with `pythonpath = .`.
   - Used `argon2-cffi` directly instead of `passlib` (`ADR-004`).
 
-### Case Study #3 — Sandbox `tmpfs` Shadowing, Compile-Time FD Leak & Stale ORM Identity Map
+### Case Study #3 — Next.js Build-Time `rewrites()` Failing in Docker (`ECONNREFUSED`) & Duplicate DB Secret Config
+- **Date & Phase:** `Phase 1 Live Bring-up (2026-12-18)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Configure Next.js `/api/*` + `/health` proxying and PostgreSQL environment configuration for Docker Compose.
+- **Flawed AI Output:**
+  ```ts
+  // frontend/next.config.ts — evaluated at Docker BUILD time when INTERNAL_API_URL is unset!
+  const internalApiUrl = process.env.INTERNAL_API_URL || "http://localhost:8000";
+  async rewrites() {
+    return [{ source: "/api/:path*", destination: `${internalApiUrl}/api/:path*` }];
+  }
+  ```
+- **Vulnerability / Bug Analysis:**
+  1. `next.config.ts` `rewrites()` runs during `RUN npm run build` inside `frontend/Dockerfile`, permanently baking `http://localhost:8000` into `.next/routes-manifest.json`. At runtime inside Docker, `localhost:8000` inside the `frontend` container has no server, causing every `/health` and `/api/*` request through `:3000` to fail with `500 ECONNREFUSED`.
+  2. Similarly, `docker-compose.yml` required the DB password in both `POSTGRES_PASSWORD` and `DATABASE_URL`, causing `FATAL: password authentication failed` whenever only `POSTGRES_PASSWORD` was changed in `.env`.
+- **How We Detected It:** Live `docker compose up --build -d` verification (`urllib.request.urlopen('http://localhost:3000/health')` returned `500` and `alembic upgrade head` failed Postgres auth).
+- **Verified Fix:**
+  - Replaced `rewrites()` with runtime Next.js App Router Route Handlers (`frontend/src/app/health/route.ts` and `frontend/src/app/api/[...path]/route.ts`, `ADR-014`).
+  - Assembled `DATABASE_URL` inside `Settings` from `POSTGRES_HOST`/`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` using `quote_plus` (`ADR-013`).
+
+### Case Study #4 — Sandbox `tmpfs` Shadowing, Compile-Time FD Leak & Stale ORM Identity Map
 - **Date & Phase:** `Phase 2 (2026-12-24)`
 - **AI Tool Used:** Google Antigravity
 - **Prompt Given:** Implement Phase 2 sandbox runner (`VOLUMES=0`, `--read-only`, `--tmpfs /workspace`) and atomic SQL judge queue claiming.
@@ -170,16 +210,7 @@
   2. If fd `3` (holding test `stdin`) stays open during C/C++ compilation, a malicious submission using `#include "/proc/self/fd/3"` can read the hidden test input at compile time and leak it in compiler error messages (`CE`).
   3. Core `UPDATE` bypasses SQLAlchemy's identity map; with `expire_on_commit=False`, `db.get()` returns stale `status=QUEUED`.
 - **How We Detected It:** Pre-commit security and SQLAlchemy lifecycle review.
-- **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-013`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-015`).
-
-### Case Study #4 — `[e.g., Prompt Injection Bypass or Unbounded Float Tolerance Comparator Bug]`
-- **Date & Phase:** `...`
-- **AI Tool Used:** `...`
-- **Prompt Given:** `...`
-- **Flawed AI Output:** `...`
-- **Vulnerability / Bug Analysis:** `...`
-- **How We Detected It:** `...`
-- **Verified Fix:** `...`
+- **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-016`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-018`).
 
 ### Case Study #5 — `[e.g., Hallucinated Library Flag / Broken Zombie Process Cleanup]`
 - **Date & Phase:** `...`

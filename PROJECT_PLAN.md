@@ -61,7 +61,7 @@ The platform is standardized on the following self-hosted stack orchestrated via
 
 ### 2.1 Project Rules & Constraints
 - [ ] Team of **exactly 2 students**; proper Git workflow with branches, pull requests, and commits from both members.
-- [x] Single-command startup topology defined in `docker-compose.yml` (`docker compose up`; live container test pending Docker Desktop on host).
+- [x] Single-command startup verified live via `docker compose up --build -d` (all 8 containers running/healthy).
 - [x] Real relational database (**PostgreSQL 16** + Alembic migrations).
 - [ ] Self-hosted code execution inside Docker Compose (Phase 2; `runner` skeleton implemented in Phase 0).
 - [x] No hardcoded secrets or passwords in Git; `.env.example` documents every setting.
@@ -96,7 +96,7 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 0: Project Setup, Architecture & DevOps Skeleton `[COMPLETED — Local Verification; Docker Run Pending Host Docker]`
+### Phase 0: Project Setup, Architecture & DevOps Skeleton `[COMPLETED — Verified Live via docker compose up]`
 **Goal:** Establish the repository, Docker Compose topology, database connectivity, mail catcher, health endpoints, and documentation logs so `docker compose up` works from Day 1.
 
 #### Key Tasks

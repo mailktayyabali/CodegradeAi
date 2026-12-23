@@ -1,7 +1,22 @@
+"use client";
+
+import React, { useEffect } from "react";
 import Link from "next/link";
-import { Activity, Code2, ShieldCheck, Terminal } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Code2, ShieldCheck, Terminal } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
 export default function HomePage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (loading || !user) return;
+    if (user.role === "ADMIN") router.replace("/admin/dashboard");
+    else if (user.role === "TEACHER") router.replace("/teacher");
+    else router.replace("/student");
+  }, [loading, user, router]);
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -12,11 +27,16 @@ export default function HomePage() {
           </div>
           <div className="flex items-center gap-3">
             <Link
-              href="/health"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+              href="/admin/login"
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
-              <Activity className="h-3.5 w-3.5" />
-              System Health
+              Admin Portal
+            </Link>
+            <Link
+              href="/login"
+              className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              Sign in
             </Link>
           </div>
         </div>
@@ -39,11 +59,17 @@ export default function HomePage() {
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Link
-              href="/health"
+              href="/login"
               className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
             >
-              <Activity className="h-4 w-4" />
-              Check System Health
+              Student & Teacher Login
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/register"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-100"
+            >
+              Create Student Account
             </Link>
           </div>
         </div>
