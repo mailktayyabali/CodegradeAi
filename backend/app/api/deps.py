@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -79,7 +80,7 @@ def require_csrf(
     """Validate X-CSRF-Token header on authenticated state-changing requests."""
     session, _ = auth
     header_token = request.headers.get("x-csrf-token")
-    if not header_token or header_token != session.csrf_token:
+    if not header_token or not secrets.compare_digest(header_token, session.csrf_token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or missing CSRF token.",
