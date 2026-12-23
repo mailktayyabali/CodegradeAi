@@ -29,7 +29,15 @@ from app.db.base import utcnow
 from app.db.session import get_db, get_redis_client
 from app.models.audit import AuditLog
 from app.models.email_log import EmailLog
-from app.models.enums import AuthTokenType, EmailStatus, EmailTemplateType, UserRole
+from app.models.enums import (
+    AuthTokenType,
+    EmailStatus,
+    EmailTemplateType,
+    SubmissionStatus,
+    UserRole,
+    Verdict,
+)
+from app.models.submission import Submission
 from app.models.user import AuthToken, User, UserSession
 from app.schemas.admin import (
     AdminUserCreate,
@@ -541,12 +549,35 @@ def get_system_status(db: Session = Depends(get_db)) -> SystemStatusResponse:
     ):
         email_counts[st_val.value] = int(count)
 
+    queued_jobs = (
+        db.query(func.count(Submission.id))
+        .filter(Submission.status == SubmissionStatus.QUEUED)
+        .scalar()
+        or 0
+    )
+    running_jobs = (
+        db.query(func.count(Submission.id))
+        .filter(Submission.status == SubmissionStatus.RUNNING)
+        .scalar()
+        or 0
+    )
+    failed_jobs = (
+        db.query(func.count(Submission.id))
+        .filter(Submission.verdict == Verdict.IE)
+        .scalar()
+        or 0
+    )
+
     return SystemStatusResponse(
         health=health_report,
         active_workers=active_workers,
         users_by_role=users_by_role,
         email_counts=email_counts,
-        judging_queue={"queued": 0, "running": 0, "failed": 0},
+        judging_queue={
+            "queued": int(queued_jobs),
+            "running": int(running_jobs),
+            "failed": int(failed_jobs),
+        },
     )
 
 

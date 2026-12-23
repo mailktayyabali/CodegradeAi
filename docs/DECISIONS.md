@@ -23,6 +23,11 @@
 | [ADR-009](#adr-009-two-tier-idempotent-seeder---essentials-vs---demo) | Two-Tier Idempotent Seeder (`--essentials` vs `--demo`) | 1 | `ACCEPTED` | 2026-12-17 |
 | [ADR-010](#adr-010-nextjs-15-standalone-docker-build--suspense-search-param-boundaries) | Next.js 15 Standalone Docker Build & `<Suspense>` Search Param Boundaries | 1 | `ACCEPTED` | 2026-12-17 |
 | [ADR-011](#adr-011-mandatory-living-documentation-synchronization-policy) | Mandatory Living Documentation Synchronization Policy | 1 | `ACCEPTED` | 2026-12-18 |
+| [ADR-012](#adr-012-per-test-case-ephemeral-containers-over-single-container-per-submission) | Per-Test-Case Ephemeral Containers over Single Container per Submission | 2 | `ACCEPTED` | 2026-12-24 |
+| [ADR-013](#adr-013-stdin-length-prefixed-framing-with-unlinked-fd-and-compile-fd-close) | `stdin` Length-Prefixed Framing with Unlinked FD & Compile FD Close | 2 | `ACCEPTED` | 2026-12-24 |
+| [ADR-014](#adr-014-internal-runner-authentication-token-with-production-fail-closed) | Internal Runner Authentication Token with Production Fail-Closed | 2 | `ACCEPTED` | 2026-12-24 |
+| [ADR-015](#adr-015-atomic-sql-claim-for-submission-judging-and-stuck-job-reaper) | Atomic SQL Claim for Submission Judging & Stuck-Job Reaper | 2 | `ACCEPTED` | 2026-12-24 |
+| [ADR-016](#adr-016-strict-isfinite-guard-in-float-tolerance-comparator) | Strict `isfinite` Guard in Float-Tolerance Comparator | 2 | `ACCEPTED` | 2026-12-24 |
 
 ---
 
@@ -193,6 +198,88 @@
 - **Rationale:** Keeps project requirements, course deliverables (Sections 6–8), and actual code aligned continuously rather than reconstructing logs at the end of the semester.
 - **Trade-offs / Risks:** Minor overhead per PR, paid back by zero end-of-project documentation scramble.
 - **Files Affected:** [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md), [.github/PULL_REQUEST_TEMPLATE.md](file:///d:/CodegradeAi/.github/PULL_REQUEST_TEMPLATE.md), [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md), [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md), [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md).
+
+---
+
+### ADR-012: Per-Test-Case Ephemeral Containers over Single Container per Submission
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 2
+- **Decided By:** Senior Engineering Security Review
+- **Context:** Student submissions run across multiple public and hidden test cases. We need maximum isolation between cases while maintaining `<10s` median verdict latency at `N=50`.
+- **Options Considered:**
+  1. Single container per submission looping over test cases via a persistent bootstrap process.
+  2. Fresh disposable container per test case (compile + exec isolated inside that container, killed and removed in `finally`).
+- **Decision:** Choose **Option 2 (per-test-case ephemeral containers)** with a per-run random nonce marker separating compile output from runtime stdout.
+- **Rationale:** In Option 1, the bootstrap loop and student code share UID `10001` and the same PID namespace—a malicious student program could `SIGKILL` the bootstrap, hijack its stdout FD, or leave background processes/tmp files that poison subsequent cases. Option 2 eliminates all cross-case tampering and cleanly isolates cgroup OOM kills (`MLE`) and fork bombs (`--pids-limit`).
+- **Trade-offs / Risks:** Slightly higher container creation overhead (~100–250ms per case on Linux; compiled languages recompile per case, mitigated by `-O2` and `stop_on_first_fail=True` short-circuiting). Revisit with compile-once artifact caching only if Phase 8 `N=50` simulation exceeds the 10s median target.
+- **Files Affected:** [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/sandboxes/run.sh](file:///d:/CodegradeAi/runner/sandboxes/run.sh).
+
+---
+
+### ADR-013: `stdin` Length-Prefixed Framing with Unlinked FD & Compile FD Close
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 2
+- **Decided By:** Senior Engineering Security Review
+- **Context:** `docker-socket-proxy` blocks `VOLUMES=0`, and containers run with `--read-only` rootfs plus `--tmpfs /workspace:rw,nosuid,nodev,size=32m`. Passing source code via `put_archive` into `/workspace` fails or gets shadowed by the runtime `tmpfs` mount. Passing source via env vars hits Linux `ARG_MAX` (128 KB).
+- **Options Considered:**
+  1. Bind-mount host temp directories (rejected: requires `VOLUMES=1` on socket proxy, widening host compromise surface).
+  2. Pass source code via environment variable (rejected: `ARG_MAX` limit and shell quoting pitfalls).
+  3. Frame `<src_byte_len>\n<src_bytes><stdin_bytes>` over container `stdin` into `/opt/sandbox/run.sh`, read exact byte count with GNU `dd iflag=fullblock`, buffer test input to `/workspace/.cg_in`, bind to fd `3`, immediately unlink `.cg_in`, and **close fd `3` (`3<&-`) during compilation** before `exec`-ing student code.
+- **Decision:** Adopt **Option 3**.
+- **Rationale:** Works with `VOLUMES=0` and `--read-only` rootfs, handles UTF-8 and arbitrary source sizes cleanly, removes `.cg_in` from the filesystem before student code runs, and closes fd `3` during `gcc`/`g++`/`javac` so attacks like `#include "/proc/self/fd/3"` cannot exfiltrate hidden test inputs at compile time.
+- **Trade-offs / Risks:** Requires `run.sh` to stay in LF line endings (enforced via `.gitattributes`).
+- **Files Affected:** [runner/sandboxes/run.sh](file:///d:/CodegradeAi/runner/sandboxes/run.sh), [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [.gitattributes](file:///d:/CodegradeAi/.gitattributes).
+
+---
+
+### ADR-014: Internal Runner Authentication Token with Production Fail-Closed
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 2
+- **Decided By:** Senior Engineering Security Review
+- **Context:** `runner` sits on `backend_net` so `worker` (and later `backend`) can call `/execute`. Network isolation alone should be backed by defense-in-depth service authentication.
+- **Options Considered:**
+  1. Trust Docker network topology alone (no auth header).
+  2. Require shared `RUNNER_INTERNAL_TOKEN` checked via `secrets.compare_digest` on `X-Runner-Token`, failing closed (`503`) in production if unset.
+- **Decision:** Adopt **Option 2**.
+- **Rationale:** Prevents unauthenticated lateral execution if another container on `backend_net` is compromised or misconfigured, while allowing frictionless local unit testing when `APP_ENV=development` and token is empty.
+- **Trade-offs / Risks:** Operators must set `RUNNER_INTERNAL_TOKEN` in `.env` before deploying with `APP_ENV=production`.
+- **Files Affected:** [runner/app/main.py](file:///d:/CodegradeAi/runner/app/main.py), [backend/app/services/runner_client.py](file:///d:/CodegradeAi/backend/app/services/runner_client.py), [.env.example](file:///d:/CodegradeAi/.env.example), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml).
+
+---
+
+### ADR-015: Atomic SQL Claim for Submission Judging & Stuck-Job Reaper
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 2
+- **Decided By:** Senior Engineering Architecture Review
+- **Context:** Multiple concurrent workers can pop Redis or sweep PostgreSQL simultaneously. A naive `SELECT` then `UPDATE` risks double-judging submissions, and a worker crash mid-execution leaves rows stuck in `RUNNING`.
+- **Options Considered:**
+  1. Naive ORM `SELECT` check before setting `RUNNING` (rejected: classic TOCTOU race condition).
+  2. Redis-only locks (rejected: lost if Redis restarts; no single source of truth).
+  3. Conditional SQL `UPDATE submissions SET status='RUNNING', started_at=:now WHERE id=:id AND status='QUEUED'` checking `rowcount == 1`, paired with exponential `IE` retries (`next_retry_at`) and a periodic `reap_stuck_jobs` reaper.
+- **Decision:** Adopt **Option 3**.
+- **Rationale:** PostgreSQL guarantees atomic row-level claim without extra coordination infrastructure, survives Redis restarts, never blames students for transient `IE` infrastructure errors, and surfaces exhausted `IE` jobs in the Admin `judging_queue.failed` monitor.
+- **Trade-offs / Risks:** `reap_stuck_jobs` assumes `judge_stuck_timeout_seconds` exceeds the worst-case batch runtime; configured via env var (`120s` default).
+- **Files Affected:** [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [backend/app/models/submission.py](file:///d:/CodegradeAi/backend/app/models/submission.py).
+
+---
+
+### ADR-016: Strict `isfinite` Guard in Float-Tolerance Comparator
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 2
+- **Decided By:** Security & Edge-Case Review
+- **Context:** Standard Python `abs(float("nan") - float("nan")) <= tol` evaluates to `False`, but naive string equality `a_tok == e_tok` or `inf == inf` can falsely accept non-finite cheating outputs in `FLOAT_TOLERANCE` mode (`TC-UNIT-04`).
+- **Options Considered:**
+  1. Pure `abs(a - e) <= tol`.
+  2. Token comparison checking `math.isfinite()` on both parsed values (including identical-string tokens) with combined absolute/relative tolerance `tol * max(1.0, abs(e))`.
+- **Decision:** Adopt **Option 2**.
+- **Rationale:** Rejects `nan`, `NaN`, `inf`, `-inf`, and negative/non-finite tolerances unconditionally while staying numerically sound for both small and large floating-point answers.
+- **Trade-offs / Risks:** None.
+- **Files Affected:** [backend/app/services/comparators.py](file:///d:/CodegradeAi/backend/app/services/comparators.py), [backend/tests/test_comparators.py](file:///d:/CodegradeAi/backend/tests/test_comparators.py).
 
 ---
 

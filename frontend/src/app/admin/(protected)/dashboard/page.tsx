@@ -118,7 +118,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-sm font-semibold text-slate-900">Judging Queue (Phase 2)</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Judging Queue</h2>
               <dl className="mt-4 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
                   <dt className="font-mono text-slate-600">QUEUED</dt>

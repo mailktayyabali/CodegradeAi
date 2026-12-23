@@ -92,7 +92,7 @@ erDiagram
 ```
 
 ### 3.1 Key Tables Overview
-*(Tables marked `Implemented` exist in Alembic migration `0001_phase1_core`; remaining tables arrive in Phases 2–6.)*
+*(Tables marked `Implemented` exist in Alembic migrations `0001_phase1_core` and `0002_phase2_submissions`; remaining tables arrive in Phases 3–6.)*
 
 1. **`users`** *(Implemented)*: `id (GUID/UUID)`, `email (UNIQUE)`, `password_hash`, `full_name`, `role (ADMIN|TEACHER|STUDENT)`, `is_active`, `email_verified_at`, `failed_login_count`, `locked_until`, `created_at`, `updated_at`.
 2. **`sessions`** *(Implemented)*: `id (GUID/UUID)`, `user_id`, `token_hash (UNIQUE)`, `csrf_token`, `ip_address`, `user_agent`, `expires_at`, `revoked_at`, `created_at`.
@@ -108,8 +108,8 @@ erDiagram
 12. **`test_problems`** *(Phase 4)*: `test_id`, `problem_id`, `display_order`, `marks_override`.
 13. **`test_enrollments`** *(Phase 4)*: `id`, `test_id`, `student_id`, `started_at`, `expires_at` *(server clock)*, `submitted_at`, `auto_submitted (BOOL)`.
 14. **`code_drafts`** *(Phase 4)*: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `updated_at`.
-15. **`submissions`** *(Phase 2/4/6)*: `id`, `student_id`, `test_id`, `problem_id`, `language`, `source_code`, `status (QUEUED|RUNNING|FINISHED)`, `verdict (AC|WA|CE|RE|TLE|MLE|OLE|IE)`, `passed_count`, `total_count`, `peak_time_ms`, `peak_memory_kb`, `compile_output`, `exec_score`, `ai_score`, `combined_score`, `override_score`, `teacher_feedback`, `flagged_for_review (BOOL)`, `flag_reasons[]`, `retry_count`, `created_at`, `judged_at`.
-16. **`submission_case_results`** *(Phase 2/4)*: `id`, `submission_id`, `test_case_id`, `is_public`, `verdict`, `time_ms`, `memory_kb`, `actual_output` *(stored for Teacher review; **never** serialized to Student if `is_public == false`)*.
+15. **`submissions`** *(Implemented Phase 2; scoring/override/AI columns added in Phases 5–6)*: `id`, `student_id`, `test_id` *(nullable until Phase 4 FK)*, `problem_id` *(nullable until Phase 3 FK)*, `language`, `source_code`, `status (QUEUED|RUNNING|FINISHED)`, `verdict (AC|WA|CE|RE|TLE|MLE|OLE|IE)`, `passed_count`, `total_count`, `peak_time_ms`, `peak_memory_kb`, `compile_output`, `comparison_mode`, `float_tolerance`, `stop_on_first_fail`, `time_limit_ms`, `memory_limit_mb`, `retry_count`, `max_retries`, `last_error`, `next_retry_at`, `started_at`, `created_at`, `judged_at`.
+16. **`submission_case_results`** *(Implemented Phase 2)*: `id`, `submission_id`, `test_case_id` *(nullable until Phase 3 FK)*, `ordinal`, `is_public`, `verdict`, `time_ms`, `memory_kb`, `actual_output`, `stderr` *(stored for Teacher review; **never** serialized to Student if `is_public == false`; hidden `stderr` redacted via `redact_stderr_for_student`)*.
 17. **`ai_evaluations`** *(Phase 5)*: `id`, `submission_id`, `status (COMPLETED|UNAVAILABLE|SKIPPED)`, `model_name`, `prompt_version`, `assessment`, `score`, `confidence`, `reasoning`, `detected_issues_json`, `time_complexity`, `space_complexity`, `quality_notes`, `raw_response`, `created_at`.
 18. **`integrity_events`** *(Phase 4)*: `id`, `test_id`, `student_id`, `problem_id`, `event_type (TAB_HIDDEN|WINDOW_BLUR|PASTE|FULLSCREEN_EXIT)`, `metadata_json`, `occurred_at`.
 

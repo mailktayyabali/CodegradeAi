@@ -66,7 +66,39 @@
 
 ---
 
-### Entry #004 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #004 — Pre-Phase-2 Audit & Phase 1 Wiring Repair
+- **Date:** 2026-12-24
+- **Team Member:** Team + AI Assistant
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Audit repository state before starting Phase 2 and restore missing Phase 1 wiring left by commit `6594185`.
+- **Output Summary:** Re-mounted `auth.router` and `admin.router` in `backend/app/main.py`, hardened CSRF comparison with `secrets.compare_digest` in `backend/app/api/deps.py`, implemented `sweep_pending_emails` and Redis queue draining in `backend/app/worker/main.py`, and restored `create_user_in_db` / `login_and_get_csrf` helpers in `backend/tests/conftest.py`.
+- **What Was Wrong, Insecure, or Missing:**
+  1. `backend/app/main.py` only mounted `health.router` (`auth` and `admin` APIs were unreachable).
+  2. `backend/app/worker/main.py` emitted heartbeats only and lacked `sweep_pending_emails` imported by `test_email_worker.py`.
+  3. `backend/app/api/deps.py` compared `X-CSRF-Token` with `!=` instead of constant-time `secrets.compare_digest`.
+  4. `backend/tests/conftest.py` lacked the test helpers imported by 4 test modules.
+- **How We Detected It:** Direct inspection of `main.py`, `deps.py`, `worker/main.py`, and `conftest.py` before starting Phase 2.
+- **What We Changed:** Minimal targeted repairs on those 4 files as Commit 1 on branch `feat/phase2-sandbox-runner` before writing Phase 2 code.
+
+---
+
+### Entry #005 — Phase 2 Sandboxed Execution Engine, Comparators & Queue Worker
+- **Date:** 2026-12-24
+- **Team Member:** Team + AI Assistant
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Implement Phase 2 across small, atomic commits: prebuilt sandbox runtime images (`runner/sandboxes/`), isolated ephemeral Docker runner (`runner/app/`), 4 output comparators + 8-verdict mapper + hidden-stderr redactor, `submissions`/`submission_case_results` migration `0002_phase2_submissions`, atomic judge worker with `IE` retries & stuck-job reaper, and live Admin queue monitor.
+- **Output Summary:** Added `runner/sandboxes/{run.sh,build.sh}` + 4 non-root Dockerfiles, `runner/app/{schemas,languages,sandbox,main}.py`, `backend/app/services/{comparators,verdict_service,runner_client,judge_worker}.py`, `backend/app/models/submission.py`, Alembic `0002_phase2_submissions.py`, wired `judging_queue` in `backend/app/api/admin.py`, and recorded `ADR-012` through `ADR-016` in `docs/DECISIONS.md`.
+- **What Was Wrong / Risky Caught During Review:**
+  1. Initial design considered `docker put_archive` into `/workspace`, which gets masked by the runtime `tmpfs` mount and fails on `--read-only` rootfs.
+  2. Initial `run.sh` draft needed `3<&-` during compilation so C/C++ `#include "/proc/self/fd/3"` could not read test `stdin` during compile time.
+  3. Initial `_claim_submission` returned `db.get()` without `db.refresh()`, which returns a stale cached `QUEUED` status when `expire_on_commit=False`.
+  4. `runner/tests/test_health.py` checked 4 languages while `backend/app/api/admin.py` already allowed `c` (5 languages); synced both.
+- **How We Detected It:** Senior security & correctness code review while implementing Phase 2.
+- **What We Changed:** Used length-prefixed `stdin` framing with `dd iflag=fullblock`, unlinked `.cg_in`, `3<&-` on compile commands, per-case ephemeral containers, `secrets.compare_digest` on `X-Runner-Token`, `db.refresh(claimed)` in `_claim_submission`, and `math.isfinite()` in `FLOAT_TOLERANCE`.
+
+---
+
+### Entry #006 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -123,14 +155,22 @@
   - Added `runner/pytest.ini` with `pythonpath = .`.
   - Used `argon2-cffi` directly instead of `passlib` (`ADR-004`).
 
-### Case Study #3 — `[e.g., Race Condition Allowing Parallel Submissions Bypassing Rate Limit]`
-- **Date & Phase:** `...`
-- **AI Tool Used:** `...`
-- **Prompt Given:** `...`
-- **Flawed AI Output:** `...`
-- **Vulnerability / Bug Analysis:** `...`
-- **How We Detected It:** `...`
-- **Verified Fix:** `...`
+### Case Study #3 — Sandbox `tmpfs` Shadowing, Compile-Time FD Leak & Stale ORM Identity Map
+- **Date & Phase:** `Phase 2 (2026-12-24)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Implement Phase 2 sandbox runner (`VOLUMES=0`, `--read-only`, `--tmpfs /workspace`) and atomic SQL judge queue claiming.
+- **Flawed Initial Drafts:**
+  ```python
+  # 1. Passing source via put_archive into /workspace (masked at runtime by tmpfs)
+  # 2. Leaving fd 3 open during gcc/g++/javac compilation in run.sh
+  # 3. Returning db.get(Submission, submission_id) without db.refresh() after core UPDATE
+  ```
+- **Vulnerability / Bug Analysis:**
+  1. Docker `put_archive` writes to the container layer, which is shadowed once `--tmpfs /workspace` mounts at start.
+  2. If fd `3` (holding test `stdin`) stays open during C/C++ compilation, a malicious submission using `#include "/proc/self/fd/3"` can read the hidden test input at compile time and leak it in compiler error messages (`CE`).
+  3. Core `UPDATE` bypasses SQLAlchemy's identity map; with `expire_on_commit=False`, `db.get()` returns stale `status=QUEUED`.
+- **How We Detected It:** Pre-commit security and SQLAlchemy lifecycle review.
+- **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-013`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-015`).
 
 ### Case Study #4 — `[e.g., Prompt Injection Bypass or Unbounded Float Tolerance Comparator Bug]`
 - **Date & Phase:** `...`

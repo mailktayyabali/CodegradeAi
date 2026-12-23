@@ -2,7 +2,7 @@
 
 **Project:** CodeGrade AI — Online Code Judge Platform  
 **Stack:** FastAPI (Python) + PostgreSQL 16 + Redis 7 + Next.js 15 (App Router, TypeScript, Tailwind CSS v4) + Isolated Docker Runner + Mailpit  
-**Last Synced:** 2026-12-18 (Post Phase 0 & Phase 1 Verification)
+**Last Synced:** 2026-12-24 (Phase 2 Unit/Migration/Worker Verified; Live Container Execution Pending Docker Engine)
 
 > [!IMPORTANT]
 > **Continuous Maintenance Rule:** Whenever any feature is added, modified, or verified, update its `Status` and `Code / Endpoints / UI Routes / Tests` column in this file in the same commit or PR.
@@ -15,7 +15,7 @@
 | :---: | :--- | :---: | :--- | :--- |
 | **Phase 0** | DevOps, Compose Topology & Isolated Runner Skeleton | `DONE` | `docker-compose.yml`, multi-stage non-root `Dockerfile`s, `docker-socket-proxy`, `.env.example`, `runner /health`, `/health` | Compose YAML verified; zero Docker socket on `backend`/`worker`; `runner` `pytest` 1/1 passed |
 | **Phase 1** | PostgreSQL Schema, Auth, RBAC, Admin Portal & Email Outbox | `DONE` | Alembic `0001_phase1_core`, Argon2id auth, separate `/admin/login`, lockout, CSV import, settings/audit/email logs, background worker, Next.js 15 UI | `alembic upgrade head` verified; `ruff` clean; `backend` `pytest` 17/17 passed (86% coverage); Next.js `lint` + `build` (19 routes) passed; live `docker compose up` pending Docker Desktop install |
-| **Phase 2** | Sandboxed Code Execution Engine & Queue Workers | `PLANNED` | Language images, ephemeral container runner, 4 output comparators, 8 verdicts, stuck-job recovery, admin queue monitor wiring | — |
+| **Phase 2** | Sandboxed Code Execution Engine & Queue Workers | `PARTIAL` | Prebuilt Python/C/C++/Java/Node images, ephemeral runner (`/execute` + `X-Runner-Token`), 4 comparators, 8 verdicts, hidden-stderr redactor, Alembic `0002_phase2_submissions`, atomic judge worker (`IE` retry + stuck-job reaper), live Admin queue monitor | `backend` `pytest` 29/29 passed (84%+ coverage prior to `runner_client` tests); `runner` `pytest` 8/8 passed; `ruff` clean; `alembic upgrade/downgrade/upgrade` verified; live sandbox containment tests require running Docker Engine |
 | **Phase 3** | Problem Bank, Test Cases & Reference Verification | `PLANNED` | Problem CRUD, `>=2` public + `>=8` hidden cases, ZIP/JSON/CSV upload, strict student DTO boundary, reference-solution publish gate | — |
 | **Phase 4** | Timed Tests, Student Solve IDE & Integrity Monitoring | `PLANNED` | Test builder, access-code join, split-pane Monaco IDE, server-clock timer, Run vs Submit, autosave/auto-submit, tab/paste telemetry | — |
 | **Phase 5** | AI Second Judge, Test Case Assistant & Prompt Hardening | `PLANNED` | Versioned CLEAR prompts, JSON schema validation, hardcode/injection defense, fallback to `UNAVAILABLE`, reference-verified AI test generator | — |
@@ -61,19 +61,19 @@
 | `FEAT-204` | Audit log viewer (logins, lockouts, account changes, settings updates; extensible for overrides/releases/rejudges) | Sec 2 | Admin | 1 | `IMPLEMENTED` | `GET /api/admin/audit-logs`, [audit_service.py](file:///d:/CodegradeAi/backend/app/services/audit_service.py), [admin/(protected)/audit-logs/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/audit-logs/page.tsx) |
 | `FEAT-205` | Email delivery log viewer & manual retry trigger | Sec 3.7 | Admin | 1 | `IMPLEMENTED` | `GET /api/admin/email-logs`, `POST /api/admin/email-logs/{id}/retry`, [admin/(protected)/email-logs/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/email-logs/page.tsx) |
 | `FEAT-206` | System monitor (DB/Redis/Runner health, worker heartbeats, user counts, email queue counts) | Sec 2 | Admin | 1 | `IMPLEMENTED` | `GET /api/admin/system/status`, [admin/(protected)/dashboard/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/dashboard/page.tsx) |
-| `FEAT-207` | Live judging queue monitor counters (`queued`, `running`, `failed` submissions) | Sec 2 | Admin | 2 | `PARTIAL` | Placeholder `{queued: 0, running: 0, failed: 0}` wired in [admin.py](file:///d:/CodegradeAi/backend/app/api/admin.py); live DB/queue query arrives in Phase 2 |
+| `FEAT-207` | Live judging queue monitor counters (`queued`, `running`, `failed` submissions) | Sec 2 | Admin | 2 | `IMPLEMENTED` | Wired to `submissions` table in [admin.py](file:///d:/CodegradeAi/backend/app/api/admin.py) & [dashboard/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/dashboard/page.tsx); tested in [test_judge_worker.py](file:///d:/CodegradeAi/backend/tests/test_judge_worker.py) |
 | `FEAT-208` | Admin global read-only overview of all problems, tests, and submissions | Sec 2 | Admin | 3–4 | `PLANNED` | — |
 
 ### Domain 4: Self-Hosted Sandboxed Code Execution Engine
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
-| `FEAT-301` | Prebuilt language runtime images (Python 3.12 + C/C++ + Java 21 + JavaScript Node 20) | Sec 3.4, 5 | System | 2 | `PLANNED` | Language list declared in [runner main.py](file:///d:/CodegradeAi/runner/app/main.py) |
-| `FEAT-302` | Ephemeral sandbox execution (`--network none`, non-root UID, `--read-only` + `tmpfs rw,nosuid,nodev`, `--cap-drop=ALL`, PID/CPU/RAM/output/compile limits, forced cleanup) | Sec 3.4 | System | 2 | `PLANNED` | Spec in [ARCHITECTURE_AND_SANDBOX.md](file:///d:/CodegradeAi/docs/ARCHITECTURE_AND_SANDBOX.md) |
-| `FEAT-303` | `stdin` piping & outside-sandbox output comparison (zero test files inside container) | Sec 3.2, 3.4 | System | 2 | `PLANNED` | — |
-| `FEAT-304` | 4 output comparison modes (`IGNORE_TRAILING_WHITESPACE`, `EXACT`, `TOKEN`, `FLOAT_TOLERANCE`) | Sec 3.2 | System | 2 | `PLANNED` | — |
-| `FEAT-305` | 8 verdicts (`AC`, `WA`, `CE`, `RE`, `TLE`, `MLE`, `OLE`, `IE` with auto-retry) | Sec 3.4 | System | 2 | `PLANNED` | — |
-| `FEAT-306` | Configurable worker concurrency, stuck-job recovery, and crash resilience | Sec 3.4 | System | 2 | `PLANNED` | Worker loop scaffolded in [worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py) |
-| `FEAT-307` | Per-problem judge setting: stop on first fail vs run all test cases | Sec 3.4 | Teacher | 2–3 | `PLANNED` | — |
+| `FEAT-301` | Prebuilt language runtime images (Python 3.12 + C/C++ + Java 21 + JavaScript Node 20) | Sec 3.4, 5 | System | 2 | `IMPLEMENTED` | [runner/sandboxes/](file:///d:/CodegradeAi/runner/sandboxes/build.sh), [runner/app/languages.py](file:///d:/CodegradeAi/runner/app/languages.py) (image build pending Docker Engine) |
+| `FEAT-302` | Ephemeral sandbox execution (`--network none`, non-root UID, `--read-only` + `tmpfs rw,nosuid,nodev`, `--cap-drop=ALL`, PID/CPU/RAM/output/compile limits, forced cleanup) | Sec 3.4 | System | 2 | `PARTIAL` | Implemented & unit-tested in [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/app/main.py](file:///d:/CodegradeAi/runner/app/main.py), [test_sandbox_unit.py](file:///d:/CodegradeAi/runner/tests/test_sandbox_unit.py); live malicious container suite pending Docker Engine |
+| `FEAT-303` | `stdin` piping & outside-sandbox output comparison (zero test files inside container) | Sec 3.2, 3.4 | System | 2 | `IMPLEMENTED` | [runner/sandboxes/run.sh](file:///d:/CodegradeAi/runner/sandboxes/run.sh), [runner_client.py](file:///d:/CodegradeAi/backend/app/services/runner_client.py), [test_runner_client.py](file:///d:/CodegradeAi/backend/tests/test_runner_client.py) |
+| `FEAT-304` | 4 output comparison modes (`IGNORE_TRAILING_WHITESPACE`, `EXACT`, `TOKEN`, `FLOAT_TOLERANCE`) | Sec 3.2 | System | 2 | `IMPLEMENTED` | [comparators.py](file:///d:/CodegradeAi/backend/app/services/comparators.py), [test_comparators.py](file:///d:/CodegradeAi/backend/tests/test_comparators.py) |
+| `FEAT-305` | 8 verdicts (`AC`, `WA`, `CE`, `RE`, `TLE`, `MLE`, `OLE`, `IE` with auto-retry) | Sec 3.4 | System | 2 | `IMPLEMENTED` | [verdict_service.py](file:///d:/CodegradeAi/backend/app/services/verdict_service.py), [test_verdict_service.py](file:///d:/CodegradeAi/backend/tests/test_verdict_service.py) |
+| `FEAT-306` | Configurable worker concurrency, stuck-job recovery, and crash resilience | Sec 3.4 | System | 2 | `IMPLEMENTED` | [judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [test_judge_worker.py](file:///d:/CodegradeAi/backend/tests/test_judge_worker.py) |
+| `FEAT-307` | Per-problem judge setting: stop on first fail vs run all test cases | Sec 3.4 | Teacher | 2–3 | `PARTIAL` | Supported in runner/verdict/submission schema (`stop_on_first_fail`); Teacher Problem UI arrives in Phase 3 |
 
 ### Domain 5: Problem Bank, Test Cases & Reference Gate
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
