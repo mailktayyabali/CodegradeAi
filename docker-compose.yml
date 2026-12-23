@@ -95,7 +95,11 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://codegrade:change_me_db_password@postgres:5432/codegrade}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-codegrade}
+      POSTGRES_USER: ${POSTGRES_USER:-codegrade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_db_password}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       RUNNER_URL: ${RUNNER_URL:-http://runner:8001}
       SESSION_SECRET: ${SESSION_SECRET:-change_me_random_64_char_secret}
@@ -140,7 +144,11 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://codegrade:change_me_db_password@postgres:5432/codegrade}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-codegrade}
+      POSTGRES_USER: ${POSTGRES_USER:-codegrade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_db_password}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       RUNNER_URL: ${RUNNER_URL:-http://runner:8001}
       SESSION_SECRET: ${SESSION_SECRET:-change_me_random_64_char_secret}

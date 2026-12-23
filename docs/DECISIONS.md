@@ -23,6 +23,9 @@
 | [ADR-009](#adr-009-two-tier-idempotent-seeder---essentials-vs---demo) | Two-Tier Idempotent Seeder (`--essentials` vs `--demo`) | 1 | `ACCEPTED` | 2026-12-17 |
 | [ADR-010](#adr-010-nextjs-15-standalone-docker-build--suspense-search-param-boundaries) | Next.js 15 Standalone Docker Build & `<Suspense>` Search Param Boundaries | 1 | `ACCEPTED` | 2026-12-17 |
 | [ADR-011](#adr-011-mandatory-living-documentation-synchronization-policy) | Mandatory Living Documentation Synchronization Policy | 1 | `ACCEPTED` | 2026-12-18 |
+| [ADR-012](#adr-012-per-service-dockerignore-for-clean-linux-build-contexts) | Per-Service `.dockerignore` for Clean Linux Build Contexts | 0–1 | `ACCEPTED` | 2026-12-18 |
+| [ADR-013](#adr-013-single-source-of-truth-postgres_-assembly--direct-alembic-engine) | Single-Source-of-Truth `POSTGRES_*` Assembly & Direct Alembic Engine | 1 | `ACCEPTED` | 2026-12-18 |
+| [ADR-014](#adr-014-runtime-nextjs-route-handlers-for-api-and-health-proxying) | Runtime Next.js Route Handlers for `/api/*` and `/health` Proxying | 1 | `ACCEPTED` | 2026-12-18 |
 
 ---
 
@@ -193,6 +196,45 @@
 - **Rationale:** Keeps project requirements, course deliverables (Sections 6–8), and actual code aligned continuously rather than reconstructing logs at the end of the semester.
 - **Trade-offs / Risks:** Minor overhead per PR, paid back by zero end-of-project documentation scramble.
 - **Files Affected:** [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md), [.github/PULL_REQUEST_TEMPLATE.md](file:///d:/CodegradeAi/.github/PULL_REQUEST_TEMPLATE.md), [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md), [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md), [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md).
+
+---
+
+### ADR-012: Per-Service `.dockerignore` for Clean Linux Build Contexts
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-18
+- **Phase:** Phase 0–1
+- **Decided By:** Team + AI Verification
+- **Context:** Building Docker images from a Windows workspace that also holds local `.venv/`, `node_modules/`, `.next/`, and `.env` would upload huge host binaries into the Docker build context and risk copying `.env` into image layers.
+- **Decision:** Add explicit `.dockerignore` files in `backend/`, `frontend/`, and `runner/` excluding `.venv/`, `node_modules/`, `.next/`, caches, SQLite DBs, and `.env*`.
+- **Rationale:** Reduces build context transfers from hundreds of MBs to a few KBs and guarantees local secrets in `.env` are never baked into container images.
+- **Trade-offs / Risks:** None.
+- **Files Affected:** [backend/.dockerignore](file:///d:/CodegradeAi/backend/.dockerignore), [frontend/.dockerignore](file:///d:/CodegradeAi/frontend/.dockerignore), [runner/.dockerignore](file:///d:/CodegradeAi/runner/.dockerignore).
+
+---
+
+### ADR-013: Single-Source-of-Truth `POSTGRES_*` Assembly & Direct Alembic Engine
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-18
+- **Phase:** Phase 1
+- **Decided By:** AI Debugging + Team Verification
+- **Context:** Having both `POSTGRES_PASSWORD` and a separate `DATABASE_URL` containing the password in `.env` caused authentication failure (`FATAL: password authentication failed`) when `POSTGRES_PASSWORD` was updated without updating `DATABASE_URL`. Additionally, URL-encoding special characters (`%`) in passwords breaks `configparser` inside `alembic/env.py` if passed through `config.set_main_option`.
+- **Decision:** Pass `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` into `backend` and `worker` in `docker-compose.yml`, assemble `database_url` via `urllib.parse.quote_plus` inside `Settings` when `DATABASE_URL` is unset, and instantiate `create_engine(settings.database_url)` directly in `backend/alembic/env.py`.
+- **Rationale:** Eliminates duplicate-password drift in `.env`, safely supports special characters in PostgreSQL passwords, and keeps explicit `DATABASE_URL` overrides working for SQLite tests or external databases.
+- **Trade-offs / Risks:** None.
+- **Files Affected:** [backend/app/core/config.py](file:///d:/CodegradeAi/backend/app/core/config.py), [backend/alembic/env.py](file:///d:/CodegradeAi/backend/alembic/env.py), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml), [.env.example](file:///d:/CodegradeAi/.env.example).
+
+---
+
+### ADR-014: Runtime Next.js Route Handlers for `/api/*` and `/health` Proxying
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-18
+- **Phase:** Phase 1 (supersedes build-time `rewrites()` aspect of ADR-005)
+- **Decided By:** AI Debugging + Live Docker Verification
+- **Context:** Next.js `rewrites()` in `next.config.ts` is evaluated at Docker **build time** (`npm run build`), baking `http://localhost:8000` into `.next/routes-manifest.json` and causing `ECONNREFUSED` inside the Docker `frontend` container where FastAPI lives at `http://backend:8000`.
+- **Decision:** Replace `rewrites()` in `next.config.ts` with dynamic App Router Route Handlers (`frontend/src/app/health/route.ts` and `frontend/src/app/api/[...path]/route.ts`) reading `process.env.INTERNAL_API_URL` at request time and forwarding cookies, CSRF headers, raw bodies, and `Set-Cookie` headers.
+- **Rationale:** Keeps the built Docker image environment-agnostic (`INTERNAL_API_URL` works identically for `http://backend:8000` in Compose and `http://localhost:8000` in local dev) while preserving same-origin session cookies.
+- **Trade-offs / Risks:** Minimal Node.js proxy hop per API request; trivial to place Nginx/Traefik in front later if needed.
+- **Files Affected:** [frontend/next.config.ts](file:///d:/CodegradeAi/frontend/next.config.ts), [frontend/src/app/health/route.ts](file:///d:/CodegradeAi/frontend/src/app/health/route.ts), [frontend/src/app/api/[...path]/route.ts](file:///d:/CodegradeAi/frontend/src/app/api/[...path]/route.ts).
 
 ---
 
