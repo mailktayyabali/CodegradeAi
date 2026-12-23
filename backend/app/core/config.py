@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://codegrade:change_me_db_password@localhost:5432/codegrade"
     redis_url: str = "redis://localhost:6379/0"
     runner_url: str = "http://localhost:8001"
+    runner_internal_token: str = ""
+    worker_concurrency: int = 4
+    judge_max_retries: int = 3
+    judge_stuck_timeout_seconds: int = 120
 
     session_secret: str = "dev-only-insecure-change-me"
     session_cookie_name: str = "cg_session"

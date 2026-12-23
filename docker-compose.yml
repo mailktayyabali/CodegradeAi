@@ -73,7 +73,9 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DOCKER_HOST: tcp://docker-socket-proxy:2375
+      RUNNER_INTERNAL_TOKEN: ${RUNNER_INTERNAL_TOKEN:-}
     depends_on:
       - docker-socket-proxy
     networks:
@@ -98,6 +100,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://codegrade:change_me_db_password@postgres:5432/codegrade}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       RUNNER_URL: ${RUNNER_URL:-http://runner:8001}
+      RUNNER_INTERNAL_TOKEN: ${RUNNER_INTERNAL_TOKEN:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      JUDGE_MAX_RETRIES: ${JUDGE_MAX_RETRIES:-3}
+      JUDGE_STUCK_TIMEOUT_SECONDS: ${JUDGE_STUCK_TIMEOUT_SECONDS:-120}
       SESSION_SECRET: ${SESSION_SECRET:-change_me_random_64_char_secret}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-24}
@@ -143,6 +149,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://codegrade:change_me_db_password@postgres:5432/codegrade}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       RUNNER_URL: ${RUNNER_URL:-http://runner:8001}
+      RUNNER_INTERNAL_TOKEN: ${RUNNER_INTERNAL_TOKEN:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      JUDGE_MAX_RETRIES: ${JUDGE_MAX_RETRIES:-3}
+      JUDGE_STUCK_TIMEOUT_SECONDS: ${JUDGE_STUCK_TIMEOUT_SECONDS:-120}
       SESSION_SECRET: ${SESSION_SECRET:-change_me_random_64_char_secret}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
