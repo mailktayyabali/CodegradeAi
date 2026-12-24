@@ -18,6 +18,8 @@ class ExecuteLimits(BaseModel):
 
 
 class TestCaseInput(BaseModel):
+    __test__ = False
+
     case_id: str = Field(min_length=1, max_length=64)
     stdin: str = Field(default="", max_length=MAX_STDIN_BYTES)
 

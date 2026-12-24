@@ -12,6 +12,7 @@ from app.sandbox import (
     parse_stream_with_marker,
 )
 from app.schemas import ExecuteLimits, ExecuteRequest, TestCaseInput
+from app.stream_io import StreamReadResult
 
 
 def _docker_frame(stream_type: int, data: bytes) -> bytes:
@@ -167,9 +168,16 @@ def test_execute_batch_handles_ok_ce_mle_and_always_removes_container(
     c1 = FakeContainer(exit_code=0)
     fake_client = FakeDockerClient([c1])
 
-    def _fake_read(sock, _deadline, _cap):
+    def _fake_read(sock, _deadline, _cap, **_kwargs):
         marker = fake_client.containers.created_kwargs[-1]["command"][1]
-        return f"\n{marker}\nhello\n".encode(), b"", False, False
+        return StreamReadResult(
+            stdout=f"\n{marker}\nhello\n".encode(),
+            stderr=b"",
+            timed_out=False,
+            ole=False,
+            marker_seen=True,
+            run_elapsed_ms=12,
+        )
 
     monkeypatch.setattr("app.sandbox._read_multiplexed_stream", _fake_read)
 
@@ -191,7 +199,14 @@ def test_execute_batch_handles_ok_ce_mle_and_always_removes_container(
     fake_client2 = FakeDockerClient([c2])
     monkeypatch.setattr(
         "app.sandbox._read_multiplexed_stream",
-        lambda _s, _d, _c: (b"", b"main.cpp:1: error", False, False),
+        lambda _s, _d, _c, **_kw: StreamReadResult(
+            stdout=b"",
+            stderr=b"main.cpp:1: error",
+            timed_out=False,
+            ole=False,
+            marker_seen=False,
+            run_elapsed_ms=0,
+        ),
     )
     req_ce = ExecuteRequest(
         language="cpp",
@@ -208,9 +223,16 @@ def test_execute_batch_handles_ok_ce_mle_and_always_removes_container(
     c3 = FakeContainer(exit_code=137, oom_killed=True)
     fake_client3 = FakeDockerClient([c3])
 
-    def _fake_read_mle(sock, _deadline, _cap):
+    def _fake_read_mle(sock, _deadline, _cap, **_kwargs):
         marker = fake_client3.containers.created_kwargs[-1]["command"][1]
-        return f"\n{marker}\n".encode(), b"", False, False
+        return StreamReadResult(
+            stdout=f"\n{marker}\n".encode(),
+            stderr=b"",
+            timed_out=False,
+            ole=False,
+            marker_seen=True,
+            run_elapsed_ms=30,
+        )
 
     monkeypatch.setattr("app.sandbox._read_multiplexed_stream", _fake_read_mle)
     resp_mle = execute_batch(req, client_factory=lambda: fake_client3)
@@ -258,3 +280,53 @@ def test_execute_endpoint_rejects_invalid_language_or_oversized_source(
         json={"language": "python", "source_code": "a" * 70_000, "cases": [{"case_id": "1"}]},
     )
     assert too_big.status_code == 422
+
+
+def test_compile_time_does_not_cause_false_tle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fast post-marker runtime must pass even if compilation took longer than time_limit_ms."""
+    c_ok = FakeContainer(exit_code=0)
+    fake_client = FakeDockerClient([c_ok])
+
+    def _slow_compile_fast_run(_sock, _deadline, _cap, **_kwargs):
+        marker = fake_client.containers.created_kwargs[-1]["command"][1]
+        return StreamReadResult(
+            stdout=f"\n{marker}\n42\n".encode(),
+            stderr=b"",
+            timed_out=False,
+            ole=False,
+            marker_seen=True,
+            run_elapsed_ms=15,
+        )
+
+    monkeypatch.setattr("app.sandbox._read_multiplexed_stream", _slow_compile_fast_run)
+    req = ExecuteRequest(
+        language="cpp",
+        source_code="int main(){return 0;}",
+        cases=[TestCaseInput(case_id="c1", stdin="")],
+        limits=ExecuteLimits(time_limit_ms=500, memory_limit_mb=256),
+    )
+    resp = execute_batch(req, client_factory=lambda: fake_client)
+    assert resp.compile_status == "OK"
+    assert resp.results[0].status == "OK"
+    assert resp.results[0].time_ms == 15
+    assert c_ok.removed is True
+
+    # Timeout before marker emission on compiled language -> CE (compile timeout), not runtime TLE
+    c_timeout = FakeContainer(exit_code=137)
+    fake_client_timeout = FakeDockerClient([c_timeout])
+    monkeypatch.setattr(
+        "app.sandbox._read_multiplexed_stream",
+        lambda _s, _d, _c, **_kw: StreamReadResult(
+            stdout=b"",
+            stderr=b"",
+            timed_out=True,
+            ole=False,
+            marker_seen=False,
+            run_elapsed_ms=0,
+        ),
+    )
+    resp_ce = execute_batch(req, client_factory=lambda: fake_client_timeout)
+    assert resp_ce.compile_status == "CE"
+    assert "timed out" in resp_ce.compile_output.lower()
+    assert c_timeout.removed is True
+
