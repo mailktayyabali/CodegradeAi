@@ -4,7 +4,7 @@
 **Purpose:** Central, chronological record of all significant architectural, technology, security, database, frontend, and AI-engineering decisions proposed or made with AI assistance and verified by the team.
 
 > [!IMPORTANT]
-> **Continuous Update Rule:** Every time an AI interaction or pull request introduces or changes an architectural choice, library, security boundary, database pattern, or workflow rule, add or supersede an `ADR-XXX` entry here and update [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md) and [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md).
+> **Continuous Update Rule (Enforced by [AGENTS.md](file:///d:/CodegradeAi/AGENTS.md)):** Every time an AI agent or team member makes a significant architectural, library, security, database, API, UI, or workflow choice, add or supersede an `ADR-XXX` entry here documenting **what step was taken**, **why it was taken**, and **why the other alternatives/actions were NOT taken**, and update [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md) and [docs/FEATURES.md](file:///d:/CodegradeAi/docs/FEATURES.md) side by side.
 
 ---
 
@@ -31,6 +31,9 @@
 | [ADR-017](#adr-017-internal-runner-authentication-token-with-production-fail-closed) | Internal Runner Authentication Token with Production Fail-Closed | 2 | `ACCEPTED` | 2026-12-24 |
 | [ADR-018](#adr-018-atomic-sql-claim-for-submission-judging-and-stuck-job-reaper) | Atomic SQL Claim for Submission Judging & Stuck-Job Reaper | 2 | `ACCEPTED` | 2026-12-24 |
 | [ADR-019](#adr-019-strict-isfinite-guard-in-float-tolerance-comparator) | Strict `isfinite` Guard in Float-Tolerance Comparator | 2 | `ACCEPTED` | 2026-12-24 |
+| [ADR-020](#adr-020-reference-verification-invalidation-zip-security-and-zero-html-markdown) | Reference Verification Invalidation, ZIP Security & Zero-HTML Markdown Preview | 3 | `ACCEPTED` | 2026-12-24 |
+| [ADR-021](#adr-021-shared-repository-ai-agent-rules-via-agentsmd) | Shared Repository AI Agent Rules via `AGENTS.md` | 3 | `ACCEPTED` | 2026-12-24 |
+| [ADR-022](#adr-022-modular-decomposition-post-marker-tle-timing--sql-pagination-fixes) | Modular Decomposition, Post-Marker `TLE` Timing & SQL Pagination Fixes | 2–3 | `ACCEPTED` | 2026-12-25 |
 
 ---
 
@@ -325,6 +328,59 @@
 
 ---
 
+### ADR-020: Reference Verification Invalidation, ZIP Security & Zero-HTML Markdown
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 3
+- **Decided By:** Team + AI Assistant
+- **Context:** Phase 3 introduces Teacher-uploaded ZIP/JSON/CSV test suites, Markdown problem statements, and a mandatory pre-publish reference verification gate.
+- **Options Considered:**
+  1. Render Markdown via raw HTML (`dangerouslySetInnerHTML`) and trust ZIP filenames/sizes; keep `reference_verified_at` sticky after edits.
+  2. Render Markdown purely via React text nodes (`MarkdownPreview`), harden ZIP parsing against Zip Slip (`..`), symlinks, and decompression bombs (`>10 MB`), and automatically clear `reference_verified_at` whenever any test case, execution limit, comparator, or reference solution is modified.
+- **Decision:** Adopt **Option 2**.
+- **Rationale:** Eliminates Stored XSS in problem statements with zero extra npm dependencies, stops malicious archives before extraction, and prevents stale verification stamps from allowing broken/untested cases to be published.
+- **Trade-offs / Risks:** Custom Markdown preview supports the core subset (headings, bold/italic, inline code, fenced code blocks, lists, paragraphs); rich tables/math can be added safely as AST nodes later if needed.
+- **Files Affected:** [backend/app/services/testcase_import.py](file:///d:/CodegradeAi/backend/app/services/testcase_import.py), [backend/app/services/problem_service.py](file:///d:/CodegradeAi/backend/app/services/problem_service.py), [frontend/src/components/MarkdownPreview.tsx](file:///d:/CodegradeAi/frontend/src/components/MarkdownPreview.tsx).
+
+---
+
+### ADR-021: Shared Repository AI Agent Rules via `AGENTS.md`
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-24
+- **Phase:** Phase 3
+- **Decided By:** Team + AI Assistant
+- **Step / Action Taken:** Created a single version-controlled [AGENTS.md](file:///d:/CodegradeAi/AGENTS.md) at the repository root and upgraded the ADR template in `docs/DECISIONS.md` so every AI agent used by either group partner automatically enforces side-by-side doc updates and records both why each step was taken and why other alternatives/actions were NOT taken.
+- **Reason Behind the Decision (Why Taken):** Both team members collaborate on Git branches using AI coding agents; putting always-on rules in `AGENTS.md` guarantees automatic discovery by Antigravity as well as other common coding agents (Codex, Cursor, Copilot, Claude Code) after `git pull`, preventing documentation drift and ensuring every decision captures rejected alternatives.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Machine-local global config (`~/.gemini/config/`):* **Not taken** because global machine configs are not committed to Git and would never sync to the group partner's machine.
+  2. *Duplicating identical rules across both `AGENTS.md` and `.agents/rules/*.md`:* **Not taken** because duplicating rule text wastes agent context budget and risks the two copies drifting out of sync; `AGENTS.md` is already auto-discovered as an always-on workspace rule.
+  3. *Relying only on `CONTRIBUTING.md` prose:* **Not taken** because AI coding agents do not auto-load `CONTRIBUTING.md` on every conversation turn unless explicitly opened.
+- **Trade-offs / Risks:** Team members must keep `AGENTS.md` concise (well under the 24 KB rule limit) so it stays inlined cleanly in every session.
+- **Files Affected:** [AGENTS.md](file:///d:/CodegradeAi/AGENTS.md), [docs/DECISIONS.md](file:///d:/CodegradeAi/docs/DECISIONS.md), [CONTRIBUTING.md](file:///d:/CodegradeAi/CONTRIBUTING.md), [.github/PULL_REQUEST_TEMPLATE.md](file:///d:/CodegradeAi/.github/PULL_REQUEST_TEMPLATE.md).
+
+---
+
+### ADR-022: Modular Decomposition, Post-Marker `TLE` Timing & SQL Pagination Fixes
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-25
+- **Phase:** Phase 2–3 Hardening
+- **Decided By:** Team + AI Assistant (Code Quality Audit)
+- **Context:** A codebase quality audit found (1) oversized monolithic files (`edit/page.tsx` at 1,001 lines, `problems.py` 776, `admin.py` 690, `auth.py` 568, `sandbox.py` 457, `users/page.tsx` 436), (2) a false-`TLE` bug in `runner/app/sandbox.py` where `elapsed_ms` included `g++`/`javac` compile time, (3) `list_problems` loading full test-case blobs via `selectinload(Problem.test_cases)` into RAM, (4) `PUBLISHED` problems staying `PUBLISHED` when edits cleared `reference_verified_at`, (5) unbounded `await file.read()` before upload size checks, and (6) missing `runner/ruff.toml` plus minor deprecation warnings (`HTTP_422_UNPROCESSABLE_ENTITY`, `TestCaseInput` pytest warning).
+- **Step / Action Taken:**
+  1. Split `runner/app/sandbox.py` into `container_spec.py`, `stream_io.py` (with `StreamReadResult` tracking `marker_seen` and post-marker `run_elapsed_ms` separately from `compile_deadline`), and `sandbox.py`; added `runner/ruff.toml` and `__test__ = False` on `TestCaseInput`.
+  2. Split `backend/app/api/problems.py`, `admin.py`, and `auth.py` into cohesive Python packages (`helpers`, `bank`, `cases`, `verification`; `users`, `csv_import`, `system`; `helpers`, `session_routes`, `recovery_routes`), keeping all URL paths and `monkeypatch` targets backwards-compatible.
+  3. Replaced `selectinload(Problem.test_cases)` in `list_problems` with SQL `COUNT`/`OFFSET`/`LIMIT` + `GROUP BY` `fetch_case_counts_by_problem()`, bounded `await file.read(MAX + 1)` on bulk/CSV uploads, reverted `PUBLISHED` -> `DRAFT` inside `invalidate_reference_verification()`, replaced `HTTP_422_UNPROCESSABLE_ENTITY` with `HTTP_422_UNPROCESSABLE_CONTENT`, and updated the Compose `ADMIN_PASSWORD` fallback to include digits.
+  4. Split `frontend/src/app/teacher/problems/[id]/edit/page.tsx` into 4 tab components (`StatementTab`, `StarterCodeTab`, `TestCasesTab`, `ReferenceSolutionTab`) and `frontend/src/app/admin/(protected)/users/page.tsx` into `CreateUserModal` and `CsvImportModal`.
+- **Reason Behind the Decision (Why Taken):** Eliminates false `TLE` verdicts on valid compiled C++/Java submissions, prevents memory exhaustion on question-bank listing and file uploads, prevents stale unverified problems from staying published, enforces uniform `ruff` cleanliness across both `backend` and `runner`, raises backend coverage to `88%`, and keeps every source file small enough to read and review quickly.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Leaving monolithic files intact until Phase 10:* **Not taken** because Phase 4–6 will add significant test-taking, AI judging, and review UI logic on top of these modules, compounding review difficulty and merge conflicts between teammates.
+  2. *Keeping `elapsed_ms` from container start with a larger fixed buffer (e.g., `+2s`):* **Not taken** because compile duration varies by load and code size, so a fixed buffer either lets slow infinite loops slip past `time_limit_ms` or still triggers false `TLE` under concurrent 50-user load.
+  3. *Splitting `Problem` API routes into separate URL prefixes:* **Not taken** because changing existing endpoint paths would break frontend callers and API contracts; Python sub-routers preserve every exact URL.
+- **Trade-offs / Risks:** Slightly more files to navigate, offset by clear domain boundaries (`<= ~320` lines per file). Note that `execute_batch` still compiles once per test case inside ephemeral containers—addressed separately if 50-user load testing shows compile latency bottlenecks.
+- **Files Affected:** [runner/ruff.toml](file:///d:/CodegradeAi/runner/ruff.toml), [runner/app/container_spec.py](file:///d:/CodegradeAi/runner/app/container_spec.py), [runner/app/stream_io.py](file:///d:/CodegradeAi/runner/app/stream_io.py), [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/app/schemas.py](file:///d:/CodegradeAi/runner/app/schemas.py), [backend/app/api/problems/](file:///d:/CodegradeAi/backend/app/api/problems/__init__.py), [backend/app/api/admin/](file:///d:/CodegradeAi/backend/app/api/admin/__init__.py), [backend/app/api/auth/](file:///d:/CodegradeAi/backend/app/api/auth/__init__.py), [backend/app/services/problem_service.py](file:///d:/CodegradeAi/backend/app/services/problem_service.py), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml), [frontend/src/components/teacher/problem-editor/](file:///d:/CodegradeAi/frontend/src/components/teacher/problem-editor/StatementTab.tsx), [frontend/src/components/admin/](file:///d:/CodegradeAi/frontend/src/components/admin/CreateUserModal.tsx), [backend/tests/test_problems.py](file:///d:/CodegradeAi/backend/tests/test_problems.py), [runner/tests/test_sandbox_unit.py](file:///d:/CodegradeAi/runner/tests/test_sandbox_unit.py).
+
+---
+
 ## Template for Future Decisions
 
 ```markdown
@@ -333,12 +389,12 @@
 - **Date:** `YYYY-MM-DD`
 - **Phase:** `Phase X`
 - **Decided By:** `[AI Tool / Member A / Member B]`
-- **Context:** `[What problem or requirement forced this decision?]`
-- **Options Considered:**
-  1. `[Option 1]`
-  2. `[Option 2]`
-- **Decision:** `[Exact choice made]`
-- **Rationale:** `[Why this option best satisfies security, performance, and course rules]`
+- **Context:** `[What problem, bug, or requirement triggered this decision?]`
+- **Step / Action Taken:** `[Exact technical step, code change, or architectural action executed]`
+- **Reason Behind the Decision (Why Taken):** `[Why this step best satisfies security, correctness, maintainability, and course requirements]`
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *[Alternative 1]:* **Not taken** because `[exact technical, security, or maintainability reason]`.
+  2. *[Alternative 2]:* **Not taken** because `[exact reason]`.
 - **Trade-offs / Risks:** `[Downsides, assumptions, or follow-up work]`
 - **Files Affected:** `[List of relative links]`
 ```

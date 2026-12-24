@@ -9,7 +9,7 @@ Describe the phase/task implemented and link the relevant requirement/section.
 - [ ] **Tests & Coverage:** Unit/integration tests cover new logic and backend line coverage stays `>= 70%`.
 - [ ] **Living Deliverables & Documentation Sync Updated:**
   - [ ] Feature status/routes synced in `docs/FEATURES.md`.
-  - [ ] Architectural / AI decisions logged in `docs/DECISIONS.md`.
+  - [ ] Architectural / AI decisions logged in `docs/DECISIONS.md` (including step taken, reason taken, and why alternatives/actions were NOT taken — per `AGENTS.md`).
   - [ ] Significant AI interactions (and any wrong/insecure AI suggestions caught) logged in `docs/AI_USAGE_LOG.md`.
   - [ ] New verification scenarios updated in `docs/TEST_CASE_DOCUMENT.md`.
   - [ ] Core specs (`README.md`, `docs/PRD.md`, `docs/ARCHITECTURE_AND_SANDBOX.md`, `PROJECT_PLAN.md`) updated if setup, schema, or routes changed.

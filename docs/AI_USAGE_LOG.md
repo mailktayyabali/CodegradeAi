@@ -131,7 +131,49 @@
 
 ---
 
-### Entry #008 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #008 — Phase 3: Problem Bank, Bulk Test Import & Reference Solution Gate
+- **Date:** 2026-12-24
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Implement Phase 3 end-to-end (Alembic `0003_phase3_problems`, `Problem`/`ProblemStarterCode`/`TestCase`/`ReferenceSolution`, strict Student vs Staff DTO boundary, ZIP/JSON/CSV bulk importer with Zip-Slip/symlink/bomb protection, reference verification & publish gate with auto-invalidation, XSS-safe Markdown previewer, Teacher Problem Bank + 4-tab Authoring UI, and Admin Read-Only Problems UI).
+- **Prompt Summary:** Requested implementing the next phase (Phase 3) with clean senior-level best practices, zero bloat, and strong security.
+- **Output Summary:** Delivered `0003_phase3_problems.py`, `models/problem.py`, `schemas/problem.py`, `services/testcase_import.py`, `services/problem_service.py`, `api/problems.py`, XSS-safe `MarkdownPreview.tsx`, Teacher Problem Bank & 4-tab authoring pages, Admin read-only Problems page, and 4 new test cases (`test_testcase_import.py` + `test_problems.py`).
+- **What Was Wrong, Insecure, or Missing:** `verify_reference_solution` initially bound `runner_fn=call_runner` as a Python default argument, causing `monkeypatch.setattr("app.services.problem_service.call_runner", ...)` to be bypassed during tests.
+- **How We Detected It:** Running `pytest tests/test_problems.py` immediately caught the attempted connection to `localhost:8001`.
+- **What We Changed:** Changed signature to `runner_fn: Callable[...] | None = None` with `active_runner = runner_fn or call_runner`; verified `alembic upgrade head`, `ruff` clean, `34/34` backend `pytest` passing (83% coverage), and Next.js `lint` + `build` (22 routes) passing.
+
+---
+
+### Entry #009 — Shared AI Agent Workspace Rule (`AGENTS.md`) & Decision Rationale Enforcement
+- **Date:** 2026-12-24
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Establish a repository-level AI agent rule so both team members' AI agents automatically update relevant docs side-by-side and record step taken, reason taken, and why other alternatives/actions were NOT taken in `docs/DECISIONS.md`.
+- **Prompt Summary:** Requested setting a persistent rule for the group partner's AI agent to update relevant docs side-by-side on every change and document step taken, rationale, and rejected alternatives/actions in `docs/DECISIONS.md`.
+- **Output Summary:** Created root `AGENTS.md` (auto-discovered as an always-on workspace rule), added `ADR-021` and upgraded the `ADR-XXX` template in `docs/DECISIONS.md`, and synced `CONTRIBUTING.md` and `.github/PULL_REQUEST_TEMPLATE.md`.
+- **What Was Wrong / Missing / Risky:** Checked `agy-customizations` docs before creating files so we avoided putting rules in machine-local `~/.gemini/config/` (invisible to the teammate) or duplicating rules across multiple files.
+- **What We Changed:** Used a single version-controlled `AGENTS.md` at the repo root so every `git pull` syncs the rule automatically to both teammates' AI agents.
+
+---
+
+### Entry #010 — Codebase Quality Audit, Modular Decomposition & Runner `TLE`/Pagination Fixes
+- **Date:** 2026-12-25
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Audit codebase quality, decompose all oversized files (`edit/page.tsx`, `problems.py`, `admin.py`, `auth.py`, `sandbox.py`, `users/page.tsx`), fix high/medium audit bugs (runner compile-time `TLE`, `list_problems` RAM loading, `PUBLISHED` auto-revert, bounded uploads, `runner/ruff.toml`, deprecation warnings), and expand tests.
+- **Prompt Summary:** Asked to check codebase quality, fix identified issues, and split overly large files into shorter, readable modules.
+- **Output Summary:** Decomposed 6 oversized files into cohesive modules (`edit/page.tsx` 1,001 -> ~150 lines; backend routers into sub-packages; runner into `container_spec`/`stream_io`/`sandbox`), implemented post-marker runtime timing, SQL `GROUP BY` case-count pagination, bounded file reads, auto-revert `PUBLISHED` -> `DRAFT` on execution edits, and added tests covering pagination, tag filtering, auto-revert, oversized upload rejection, and compile-time-vs-runtime `TLE`.
+- **What Was Wrong / Missing / Risky:**
+  1. Runner measured `elapsed_ms` from container start (before `g++`/`javac` completed), causing false `TLE` on valid compiled solutions.
+  2. `list_problems` eager-loaded all `TestCase` blobs (`input_text`/`expected_output_text`) into RAM just to count cases.
+  3. Editing a `PUBLISHED` problem's execution limits or test cases cleared `reference_verified_at` while leaving `status = PUBLISHED`.
+  4. `runner/` lacked `ruff.toml`, causing 15 lint errors, and bulk/CSV uploads called unbounded `await file.read()`.
+- **How We Detected It:** Automated static/lint audit, coverage inspection, and manual code review.
+- **What We Changed:** See `ADR-022` in `docs/DECISIONS.md`; verified `backend` `ruff` clean + `35/35 pytest` (`88%` coverage), `runner` `ruff` clean + `9/9 pytest` (zero collection warnings), and frontend `lint` + `build` (22 routes) clean.
+
+---
+
+### Entry #011 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -238,6 +280,27 @@
 - **Vulnerability / Bug Analysis:** `email-validator` v2 (used by Pydantic `EmailStr` in `LoginRequest`, `UserOut`, and `PlatformSettingsUpdate`) rejects the special-use `.local` TLD. Because unit tests in `test_auth.py` used `admin@example.com` while `test_seed.py` tested `admin@codegrade.local` without submitting it to `LoginRequest`, the seeder created an admin account that could never log in (`HTTP 422`).
 - **How We Detected It:** Manual browser sign-in at `http://localhost:3000/admin/login` returned `422 Unprocessable Entity`, confirmed via direct `LoginRequest` validation test.
 - **Verified Fix:** Replaced `@codegrade.local` with `@codegrade.dev` across `.env.example`, `docker-compose.yml`, `config.py`, `settings.py`, `test_seed.py`, and `admin/login/page.tsx`, added `TypeAdapter(EmailStr)` validation to `seed_essentials()`, and added regression tests in `backend/tests/test_seed.py`.
+
+### Case Study #6 — Runner Compile Time Counted Toward Runtime `TLE` & `selectinload` Test Blobs in Problem Listing
+- **Date & Phase:** `Phase 2–3 Quality Audit (2026-12-25)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Audit codebase quality across Phase 0–3 runner, backend, and frontend code.
+- **Flawed AI Output:**
+  ```python
+  # 1. runner/app/sandbox.py — included g++/javac compile time in elapsed_ms:
+  exec_started = time.monotonic()
+  raw_stdout, raw_stderr, timed_out, ole = _read_multiplexed_stream(...)
+  elapsed_ms = int((time.monotonic() - exec_started) * 1000)
+  if elapsed_ms > limits.time_limit_ms:
+      return ..., CaseExecutionResult(status="TLE", ...)
+
+  # 2. backend/app/api/problems.py — loaded full test case blobs just to count:
+  query = db.query(Problem).options(selectinload(Problem.test_cases))
+  all_matching = query.order_by(Problem.updated_at.desc()).all()
+  ```
+- **Vulnerability / Bug Analysis:** Compiled C++/Java solutions easily spend `1–2.5s` compiling before executing user code in `5ms`, causing false `TLE` verdicts on `1000–2000ms` problems. Separately, `selectinload(Problem.test_cases)` loaded every hidden `input_text`/`expected_output_text` (up to 512 KB each) into Python memory on every question-bank page load.
+- **How We Detected It:** Manual code quality & performance audit prior to Phase 4.
+- **Verified Fix:** Split `runner/app/stream_io.py` to start the runtime timer and tighten the deadline only after `CG_RUN_MARKER_*` appears on `stdout` (`test_compile_time_does_not_cause_false_tle`), and switched `list_problems` to SQL `COUNT`/`OFFSET`/`LIMIT` plus `GROUP BY` `fetch_case_counts_by_problem()` (`ADR-022`).
 
 ---
 
