@@ -2,13 +2,14 @@
 
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, FileText, Mail, Settings, Users } from "lucide-react";
+import { Activity, BookOpen, FileText, Mail, Settings, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { SidebarShell, type NavItem } from "@/components/SidebarShell";
 
 const ADMIN_NAV: NavItem[] = [
   { href: "/admin/dashboard", label: "System Monitor", icon: <Activity className="h-4 w-4" /> },
   { href: "/admin/users", label: "Users & CSV Import", icon: <Users className="h-4 w-4" /> },
+  { href: "/admin/problems", label: "Problems Overview", icon: <BookOpen className="h-4 w-4" /> },
   { href: "/admin/settings", label: "Platform Settings", icon: <Settings className="h-4 w-4" /> },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: <FileText className="h-4 w-4" /> },
   { href: "/admin/email-logs", label: "Email Logs", icon: <Mail className="h-4 w-4" /> },

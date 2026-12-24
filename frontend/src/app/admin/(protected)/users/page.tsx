@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Trash2, Upload } from "lucide-react";
-import { Modal } from "@/components/Modal";
+import { CreateUserModal } from "@/components/admin/CreateUserModal";
+import { CsvImportModal } from "@/components/admin/CsvImportModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { CsvImportResponse, PaginatedResponse, User, UserRole } from "@/types/api";
+import type { PaginatedResponse, User } from "@/types/api";
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -15,20 +16,8 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
   const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newRole, setNewRole] = useState<UserRole>("TEACHER");
-  const [newPassword, setNewPassword] = useState("");
-  const [sendInvite, setSendInvite] = useState(true);
-  const [formError, setFormError] = useState<string | null>(null);
-
   const [csvOpen, setCsvOpen] = useState(false);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [csvResult, setCsvResult] = useState<CsvImportResponse | null>(null);
-  const [csvError, setCsvError] = useState<string | null>(null);
-  const [uploadingCsv, setUploadingCsv] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -52,31 +41,6 @@ export default function AdminUsersPage() {
     void loadUsers();
   }, [loadUsers]);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    try {
-      await apiFetch<User>("/api/admin/users", {
-        method: "POST",
-        body: {
-          full_name: newName,
-          email: newEmail,
-          role: newRole,
-          password: newPassword.trim() ? newPassword.trim() : null,
-          send_invite: sendInvite,
-          is_active: true,
-        },
-      });
-      setCreateOpen(false);
-      setNewName("");
-      setNewEmail("");
-      setNewPassword("");
-      await loadUsers();
-    } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Failed to create user.");
-    }
-  };
-
   const toggleActive = async (target: User) => {
     try {
       await apiFetch<User>(`/api/admin/users/${target.id}`, {
@@ -99,28 +63,6 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleCsvImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!csvFile) return;
-    setCsvError(null);
-    setCsvResult(null);
-    setUploadingCsv(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", csvFile);
-      const res = await apiFetch<CsvImportResponse>("/api/admin/users/import-csv", {
-        method: "POST",
-        body: formData,
-      });
-      setCsvResult(res);
-      await loadUsers();
-    } catch (err) {
-      setCsvError(err instanceof ApiError ? err.message : "CSV import failed.");
-    } finally {
-      setUploadingCsv(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -134,11 +76,7 @@ export default function AdminUsersPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setCsvResult(null);
-              setCsvError(null);
-              setCsvOpen(true);
-            }}
+            onClick={() => setCsvOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
           >
             <Upload className="h-3.5 w-3.5" />
@@ -146,10 +84,7 @@ export default function AdminUsersPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setFormError(null);
-              setCreateOpen(true);
-            }}
+            onClick={() => setCreateOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -265,172 +200,12 @@ export default function AdminUsersPage() {
         </table>
       </div>
 
-      <Modal open={createOpen} title="Create User Account" onClose={() => setCreateOpen(false)}>
-        <form onSubmit={handleCreateUser} className="space-y-4">
-          {formError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-              {formError}
-            </div>
-          )}
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Full name</label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Email</label>
-            <input
-              type="email"
-              required
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Role</label>
-            <select
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value as UserRole)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="TEACHER">TEACHER (Judge)</option>
-              <option value="STUDENT">STUDENT</option>
-              <option value="ADMIN">ADMIN</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Initial password (optional — leave blank to send invitation link)
-            </label>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              placeholder="Optional initial password"
-            />
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={sendInvite}
-              onChange={(e) => setSendInvite(e.target.checked)}
-            />
-            Send welcome / invitation email
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white"
-            >
-              Create Account
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={csvOpen}
-        title="Bulk Import Students from CSV"
-        onClose={() => setCsvOpen(false)}
-        maxWidth="max-w-2xl"
-      >
-        <form onSubmit={handleCsvImport} className="space-y-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            Expected header columns: <code className="font-mono">email,full_name</code> (optional{" "}
-            <code className="font-mono">password</code> column; if omitted, each student receives an
-            email invitation link).
-          </div>
-
-          {csvError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-              {csvError}
-            </div>
-          )}
-
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            required
-            onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-            className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white"
-          />
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setCsvOpen(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700"
-            >
-              Close
-            </button>
-            <button
-              type="submit"
-              disabled={!csvFile || uploadingCsv}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white disabled:opacity-60"
-            >
-              {uploadingCsv ? "Importing..." : "Upload & Import"}
-            </button>
-          </div>
-
-          {csvResult && (
-            <div className="space-y-3 border-t border-slate-200 pt-4">
-              <div className="flex gap-3 text-xs">
-                <StatusBadge label={`CREATED: ${csvResult.created_count}`} tone="success" />
-                <StatusBadge label={`SKIPPED: ${csvResult.skipped_count}`} tone="warning" />
-                <StatusBadge label={`ERRORS: ${csvResult.error_count}`} tone="danger" />
-              </div>
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 font-semibold text-slate-600">
-                    <tr>
-                      <th className="px-3 py-2">Row</th>
-                      <th className="px-3 py-2">Email</th>
-                      <th className="px-3 py-2">Result</th>
-                      <th className="px-3 py-2">Detail</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {csvResult.rows.map((r) => (
-                      <tr key={`${r.row_number}-${r.email}`}>
-                        <td className="px-3 py-1.5 font-mono">{r.row_number}</td>
-                        <td className="px-3 py-1.5 font-mono">{r.email}</td>
-                        <td className="px-3 py-1.5">
-                          <StatusBadge
-                            label={r.status}
-                            tone={
-                              r.status === "CREATED"
-                                ? "success"
-                                : r.status === "SKIPPED"
-                                  ? "warning"
-                                  : "danger"
-                            }
-                          />
-                        </td>
-                        <td className="px-3 py-1.5 text-slate-600">{r.detail}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </form>
-      </Modal>
+      <CreateUserModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={loadUsers}
+      />
+      <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} onImported={loadUsers} />
     </div>
   );
 }

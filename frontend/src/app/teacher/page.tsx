@@ -1,63 +1,58 @@
 "use client";
 
-import React, { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { BookOpen, ClipboardCheck } from "lucide-react";
-import { SidebarShell, type NavItem } from "@/components/SidebarShell";
+import React from "react";
+import Link from "next/link";
+import { ArrowRight, FileCode2, PlusCircle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
-const TEACHER_NAV: NavItem[] = [
-  { href: "/teacher", label: "Overview", icon: <BookOpen className="h-4 w-4" /> },
-  { href: "/teacher#tests", label: "Timed Tests (Phase 4)", icon: <ClipboardCheck className="h-4 w-4" /> },
-];
-
 export default function TeacherDashboardPage() {
-  const { user, loading } = useAuth();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (loading) return;
-    if (!user) router.replace("/login");
-    else if (user.role !== "TEACHER") router.replace("/forbidden");
-  }, [loading, user, router]);
-
-  if (loading || !user || user.role !== "TEACHER") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Verifying Teacher session...
-      </div>
-    );
-  }
+  const { user } = useAuth();
 
   return (
-    <SidebarShell portalTitle="CodeGrade AI" portalBadge="TEACHER / JUDGE" navItems={TEACHER_NAV}>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Welcome, {user.full_name}</h1>
-          <p className="text-xs text-slate-500">
-            Teacher / Judge authenticated workspace (Phase 1 RBAC verified).
-          </p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900">Welcome, {user?.full_name}</h1>
+        <p className="text-xs text-slate-500">
+          Author coding problems, manage public & hidden test suites, and verify reference
+          solutions before publishing.
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
+          <div>
+            <FileCode2 className="mb-3 h-5 w-5 text-emerald-600" />
+            <h2 className="text-sm font-semibold text-slate-900">Reusable Problem Bank</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Browse draft, published, and archived problems; upload ZIP/JSON/CSV test suites; and
+              run reference solution verification gates.
+            </p>
+          </div>
+          <Link
+            href="/teacher/problems"
+            className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 hover:underline"
+          >
+            Open Problem Bank <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Problem Bank & Reference Gate</h2>
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
+          <div>
+            <PlusCircle className="mb-3 h-5 w-5 text-sky-600" />
+            <h2 className="text-sm font-semibold text-slate-900">Author a New Problem</h2>
             <p className="mt-1 text-xs text-slate-600">
-              Scheduled for Phase 3: author Markdown statements, public & hidden test suites, and
-              verify reference solutions before publishing.
+              Create a Markdown problem statement with per-language starter templates, weighted test
+              cases, and automated verification.
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Tests, Submissions & AI Moderation
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Scheduled for Phases 4–6: timed assessments, live student drafts, AI disagreement
-              review, score overrides, and CSV exports.
-            </p>
-          </div>
+          <Link
+            href="/teacher/problems/new"
+            className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 hover:underline"
+          >
+            Create Draft Problem <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
       </div>
-    </SidebarShell>
+    </div>
   );
 }
