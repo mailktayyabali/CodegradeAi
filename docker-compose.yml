@@ -67,6 +67,38 @@ services:
     networks:
       - runner_net
 
+  sandbox-python:
+    image: codegrade-lang-python:latest
+    build:
+      context: ./runner/sandboxes
+      dockerfile: python/Dockerfile
+    entrypoint: ["/bin/sh", "-c", "exit 0"]
+    restart: "no"
+
+  sandbox-cpp:
+    image: codegrade-lang-cpp:latest
+    build:
+      context: ./runner/sandboxes
+      dockerfile: cpp/Dockerfile
+    entrypoint: ["/bin/sh", "-c", "exit 0"]
+    restart: "no"
+
+  sandbox-java:
+    image: codegrade-lang-java:latest
+    build:
+      context: ./runner/sandboxes
+      dockerfile: java/Dockerfile
+    entrypoint: ["/bin/sh", "-c", "exit 0"]
+    restart: "no"
+
+  sandbox-javascript:
+    image: codegrade-lang-javascript:latest
+    build:
+      context: ./runner/sandboxes
+      dockerfile: javascript/Dockerfile
+    entrypoint: ["/bin/sh", "-c", "exit 0"]
+    restart: "no"
+
   runner:
     build:
       context: ./runner
@@ -77,7 +109,16 @@ services:
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       RUNNER_INTERNAL_TOKEN: ${RUNNER_INTERNAL_TOKEN:-}
     depends_on:
-      - docker-socket-proxy
+      docker-socket-proxy:
+        condition: service_started
+      sandbox-python:
+        condition: service_completed_successfully
+      sandbox-cpp:
+        condition: service_completed_successfully
+      sandbox-java:
+        condition: service_completed_successfully
+      sandbox-javascript:
+        condition: service_completed_successfully
     networks:
       - runner_net
       - backend_net

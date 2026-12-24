@@ -8,7 +8,7 @@ RUN groupadd --gid 10001 sandbox \
     && chown 10001:10001 /workspace
 
 COPY run.sh /opt/sandbox/run.sh
-RUN chmod 0555 /opt/sandbox/run.sh && chown root:root /opt/sandbox/run.sh
+RUN sed -i 's/\r$//' /opt/sandbox/run.sh && chmod 0555 /opt/sandbox/run.sh && chown root:root /opt/sandbox/run.sh
 
 WORKDIR /workspace
 USER 10001:10001

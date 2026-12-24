@@ -35,6 +35,7 @@
 | [ADR-021](#adr-021-shared-repository-ai-agent-rules-via-agentsmd) | Shared Repository AI Agent Rules via `AGENTS.md` | 3 | `ACCEPTED` | 2026-12-24 |
 | [ADR-022](#adr-022-modular-decomposition-post-marker-tle-timing--sql-pagination-fixes) | Modular Decomposition, Post-Marker `TLE` Timing & SQL Pagination Fixes | 2–3 | `ACCEPTED` | 2026-12-25 |
 | [ADR-023](#adr-023-output-dto-email-serialization-resilience-useroutemail-str) | Output DTO Email Serialization Resilience (`UserOut.email: str`) | 1–3 | `ACCEPTED` | 2026-12-25 |
+| [ADR-024](#adr-024-compose-auto-built-sandbox-images--concurrent-judge-worker-pool) | Compose Auto-Built Sandbox Images & Concurrent Judge Worker Pool | 2–3 | `ACCEPTED` | 2026-12-25 |
 
 ---
 
@@ -398,6 +399,27 @@
   2. *Removing `EmailStr` from input schemas:* **Not taken** because new account creation, login, and settings updates should still validate email format and reject reserved TLDs like `.local`.
 - **Trade-offs / Risks:** `UserOut` no longer re-validates persisted emails on read; write-path validation remains enforced by `EmailStr` on all mutating endpoints and `seed_essentials()`.
 - **Files Affected:** [backend/app/schemas/auth.py](file:///d:/CodegradeAi/backend/app/schemas/auth.py), [backend/tests/test_admin_users_csv.py](file:///d:/CodegradeAi/backend/tests/test_admin_users_csv.py), [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md), [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md).
+
+---
+
+### ADR-024: Compose Auto-Built Sandbox Images & Concurrent Judge Worker Pool
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-25
+- **Phase:** Phase 2–3 Pre-Phase 4 Fixup
+- **Decided By:** Team + AI Assistant (Gap Analysis Fixup)
+- **Context:** Gap analysis identified two operational blockers before Phase 4: (1) `codegrade-lang-{python,cpp,java,javascript}:latest` images were not built automatically by `docker compose up`, breaking Section 1 single-command startup and Phase 3 reference verification; (2) `backend/app/worker/main.py` only consumed `EMAIL_QUEUE_KEY` and never popped `JUDGE_QUEUE_KEY` or ran judging concurrently via `WORKER_CONCURRENCY`.
+- **Step / Action Taken:**
+  1. Added 4 one-shot build services (`sandbox-python`, `sandbox-cpp`, `sandbox-java`, `sandbox-javascript`) in `docker-compose.yml` (`entrypoint: ["/bin/sh", "-c", "exit 0"]`, `restart: "no"`) wired into `runner.depends_on` with `condition: service_completed_successfully`.
+  2. Added `.gitattributes` (`*.sh text eol=lf`) and CRLF -> LF stripping (`sed -i 's/\r$//' /opt/sandbox/run.sh`) in all 4 sandbox Dockerfiles to protect Windows clones from broken shebang execution.
+  3. Added `load_cases_for_submission()` and `process_submission_from_db()` in `backend/app/services/judge_worker.py` (gracefully marking orphan submissions without test cases as `IE`).
+  4. Wired `JUDGE_QUEUE_KEY` consumption with `ThreadPoolExecutor` + `threading.BoundedSemaphore(WORKER_CONCURRENCY)` backpressure into `backend/app/worker/main.py`, opening a dedicated SQLAlchemy `SessionLocal()` per thread and keeping email delivery responsive when judge slots are full, plus 3 new unit tests in `backend/tests/test_judge_worker.py`.
+- **Reason Behind the Decision (Why Taken):** Ensures a single `docker compose up --build` prepares all 4 language runtime images with zero host scripts, prevents Windows CRLF `run.sh` errors, and makes background judging genuinely concurrent and thread-safe before Phase 4 submission routes are added.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Requiring developers to run `runner/sandboxes/build.sh` manually on the host:* **Not taken** because Section 1 requires starting the entire system with `docker compose up` and nothing else installed on the host.
+  2. *Sharing a single SQLAlchemy `Session` across worker threads:* **Not taken** because SQLAlchemy sessions are not thread-safe and concurrent commits would corrupt state.
+  3. *Keeping a sequential single-threaded worker loop:* **Not taken** because 50-user concurrency requires parallel judging while keeping background email delivery responsive.
+- **Trade-offs / Risks:** First-time pull of `gcc:13-bookworm` and `eclipse-temurin:21-jdk-jammy` requires substantial Docker disk space (live build was blocked locally when host `C:` hit `0.00 GB` free during `gcc:13-bookworm` pull; switching C++/Java sandboxes to lightweight Alpine images is recommended after Docker Desktop storage is recovered).
+- **Files Affected:** [.gitattributes](file:///d:/CodegradeAi/.gitattributes), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml), [runner/sandboxes/python/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/python/Dockerfile), [runner/sandboxes/cpp/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/cpp/Dockerfile), [runner/sandboxes/java/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/java/Dockerfile), [runner/sandboxes/javascript/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/javascript/Dockerfile), [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [backend/tests/test_judge_worker.py](file:///d:/CodegradeAi/backend/tests/test_judge_worker.py).
 
 ---
 

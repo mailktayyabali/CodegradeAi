@@ -5,11 +5,15 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.models.enums import SubmissionStatus, UserRole, Verdict
+from app.models.problem import Problem, TestCase
 from app.models.submission import Submission, SubmissionCaseResult
 from app.services.judge_worker import (
     enqueue_submission,
+    load_cases_for_submission,
     process_judge_job,
+    process_submission_from_db,
     reap_stuck_jobs,
+    sweep_pending_submissions,
 )
 from app.services.verdict_service import CaseSpec
 from tests.conftest import create_user_in_db, login_and_get_csrf
@@ -125,3 +129,132 @@ def test_reap_stuck_jobs_and_admin_queue_monitor(
     assert resp.status_code == 200
     assert resp.json()["judging_queue"] == {"queued": 2, "running": 1, "failed": 1}
     assert queued_sub.status == SubmissionStatus.QUEUED
+
+
+def _make_problem_with_cases(db: Session, author_id) -> tuple[Problem, TestCase, TestCase]:
+    prob = Problem(
+        author_id=author_id,
+        title="Double Input",
+        slug=f"double-input-{author_id.hex[:6]}",
+        statement_md="Read an integer and print double.",
+    )
+    db.add(prob)
+    db.flush()
+    pub = TestCase(
+        problem_id=prob.id,
+        ordinal=1,
+        is_public=True,
+        weight=1.0,
+        input_text="2\n",
+        expected_output_text="4\n",
+    )
+    hid = TestCase(
+        problem_id=prob.id,
+        ordinal=2,
+        is_public=False,
+        weight=2.0,
+        input_text="9\n",
+        expected_output_text="18\n",
+    )
+    db.add_all([pub, hid])
+    db.commit()
+    db.refresh(prob)
+    db.refresh(pub)
+    db.refresh(hid)
+    return prob, pub, hid
+
+
+def test_load_cases_for_submission_and_process_from_db(db_session: Session) -> None:
+    teacher = create_user_in_db(
+        db_session, email="prof@example.com", full_name="Prof", role=UserRole.TEACHER
+    )
+    student = create_user_in_db(
+        db_session, email="stu@example.com", full_name="Stu", role=UserRole.STUDENT
+    )
+    prob, pub, hid = _make_problem_with_cases(db_session, teacher.id)
+    sub = Submission(
+        student_id=student.id,
+        problem_id=prob.id,
+        language="python",
+        source_code="print(int(input()) * 2)",
+    )
+    enqueue_submission(db_session, sub)
+    db_session.commit()
+
+    loaded = load_cases_for_submission(db_session, sub)
+    assert loaded is not None
+    assert [c.case_id for c in loaded] == [str(pub.id), str(hid.id)]
+
+    def _fake_runner(**kwargs):
+        return {
+            "compile_status": "OK",
+            "results": [
+                {
+                    "case_id": str(pub.id),
+                    "status": "OK",
+                    "stdout": "4\n",
+                    "time_ms": 8,
+                    "memory_kb": 400,
+                },
+                {
+                    "case_id": str(hid.id),
+                    "status": "OK",
+                    "stdout": "18\n",
+                    "time_ms": 12,
+                    "memory_kb": 450,
+                },
+            ],
+        }
+
+    done = process_submission_from_db(db_session, sub.id, runner_fn=_fake_runner)
+    assert done is not None
+    assert done.status == SubmissionStatus.FINISHED
+    assert done.verdict == Verdict.AC
+    assert done.passed_count == 2
+    assert done.total_count == 2
+
+
+def test_process_submission_without_cases_fails_cleanly_as_ie(db_session: Session) -> None:
+    student = create_user_in_db(
+        db_session, email="orphan@example.com", full_name="Orphan", role=UserRole.STUDENT
+    )
+    sub = _make_submission(db_session, student.id)
+
+    done = process_submission_from_db(db_session, sub.id)
+    assert done is not None
+    assert done.status == SubmissionStatus.FINISHED
+    assert done.verdict == Verdict.IE
+    assert "no problem or test cases" in (done.last_error or "").lower()
+
+
+def test_sweep_pending_submissions_uses_default_loader(db_session: Session) -> None:
+    teacher = create_user_in_db(
+        db_session, email="swp_t@example.com", full_name="Swp T", role=UserRole.TEACHER
+    )
+    student = create_user_in_db(
+        db_session, email="swp_s@example.com", full_name="Swp S", role=UserRole.STUDENT
+    )
+    prob, pub, hid = _make_problem_with_cases(db_session, teacher.id)
+    sub = Submission(
+        student_id=student.id,
+        problem_id=prob.id,
+        language="python",
+        source_code="print(int(input()) * 2)",
+    )
+    enqueue_submission(db_session, sub)
+    db_session.commit()
+
+    def _fake_runner(**_kwargs):
+        return {
+            "compile_status": "OK",
+            "results": [
+                {"case_id": str(pub.id), "status": "OK", "stdout": "4\n"},
+                {"case_id": str(hid.id), "status": "OK", "stdout": "18\n"},
+            ],
+        }
+
+    count = sweep_pending_submissions(db_session, runner_fn=_fake_runner)
+    assert count == 1
+    db_session.refresh(sub)
+    assert sub.status == SubmissionStatus.FINISHED
+    assert sub.verdict == Verdict.AC

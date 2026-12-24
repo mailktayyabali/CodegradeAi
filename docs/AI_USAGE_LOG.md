@@ -192,7 +192,23 @@
 
 ---
 
-### Entry #012 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #012 — Pre-Phase 4 Fixup: Compose Sandbox Auto-Build & Concurrent Judge Worker Pool
+- **Date:** `2026-12-25`
+- **Team Member:** `Team`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Close pre-Phase 4 gaps on branch fix/pre-phase4-runner-worker-fixup (auto-build sandbox images in Compose, CRLF safety, JUDGE_QUEUE_KEY concurrent worker pool)`
+- **Exact Prompt (or Key Excerpt):**
+  ```text
+  ok you have to close gap according to you recomendation you have to do this now Immediate Pre-Phase 4 Fixup (1 small PR)
+  ```
+- **Output Summary:** Added `.gitattributes` (`*.sh text eol=lf`), CRLF stripping in all 4 sandbox Dockerfiles, 4 one-shot `sandbox-{python,cpp,java,javascript}` build services in `docker-compose.yml` linked to `runner.depends_on` (`service_completed_successfully`), `load_cases_for_submission()` + `process_submission_from_db()` in `judge_worker.py`, concurrent `ThreadPoolExecutor` + `BoundedSemaphore` judge consumer in `worker/main.py`, and 3 new tests in `test_judge_worker.py`.
+- **What Was Wrong, Insecure, or Hallucinated:** Local live Docker build (`docker compose up -d --build`) could not finish pulling `gcc:13-bookworm` and `eclipse-temurin:21-jdk-jammy` because the host `C:` drive hit `0.00 GB` free (`161.22 GB` used; `D:` has `30.20 GB` free), causing Docker Desktop's containerd filesystem to go read-only and crash. Live sandbox verdict and malicious containment tests remain unverified until `C:` space is freed / Docker disk image is moved to `D:` (and lighter Alpine images are evaluated for `cpp`/`java`).
+- **How We Detected It:** `docker compose up -d --build` error (`read-only file system` on containerd ingest) confirmed by `Get-PSDrive -PSProvider FileSystem` and `docker info`.
+- **What We Changed:** Recorded `ADR-024`, updated `FEATURES.md`, verified `runner` (`ruff` clean, `9/9 pytest`) and `backend` (`ruff` clean, `39/39 pytest`, `86%` coverage), and committed changes cleanly without claiming live Docker verification passed.
+
+---
+
+### Entry #013 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`

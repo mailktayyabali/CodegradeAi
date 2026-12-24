@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.base import utcnow
 from app.models.enums import SubmissionStatus, Verdict
+from app.models.problem import TestCase
 from app.models.submission import Submission, SubmissionCaseResult
 from app.services.runner_client import call_runner
 from app.services.verdict_service import CaseSpec, evaluate_execution_response
@@ -199,9 +200,62 @@ def reap_stuck_jobs(
     return recovered
 
 
+def load_cases_for_submission(db: Session, submission: Submission) -> list[CaseSpec] | None:
+    """Load public and hidden test cases for a submission's problem from PostgreSQL."""
+    if submission.problem_id is None:
+        return None
+    rows = (
+        db.query(TestCase)
+        .filter(TestCase.problem_id == submission.problem_id)
+        .order_by(TestCase.is_public.desc(), TestCase.ordinal.asc())
+        .all()
+    )
+    if not rows:
+        return None
+    return [
+        CaseSpec(
+            case_id=str(tc.id),
+            stdin=tc.input_text,
+            expected_output=tc.expected_output_text,
+            is_public=tc.is_public,
+            weight=tc.weight,
+        )
+        for tc in rows
+    ]
+
+
+def process_submission_from_db(
+    db: Session,
+    submission_id: uuid.UUID,
+    *,
+    cases_loader: Callable[[Session, Submission], list[CaseSpec] | None] = load_cases_for_submission,
+    runner_fn: Callable[..., dict[str, Any]] = call_runner,
+) -> Submission | None:
+    """Load test cases for a queued submission and judge it atomically."""
+    sub = db.get(Submission, submission_id)
+    if sub is None or sub.status != SubmissionStatus.QUEUED:
+        return None
+
+    cases = cases_loader(db, sub)
+    if not cases:
+        claimed = _claim_submission(db, submission_id)
+        if claimed is None:
+            return None
+        claimed.status = SubmissionStatus.FINISHED
+        claimed.verdict = Verdict.IE
+        claimed.last_error = "Submission has no problem or test cases configured."
+        claimed.judged_at = utcnow()
+        claimed.next_retry_at = None
+        db.commit()
+        db.refresh(claimed)
+        return claimed
+
+    return process_judge_job(db, submission_id, cases, runner_fn=runner_fn)
+
+
 def sweep_pending_submissions(
     db: Session,
-    cases_loader: Callable[[Session, Submission], list[CaseSpec] | None],
+    cases_loader: Callable[[Session, Submission], list[CaseSpec] | None] = load_cases_for_submission,
     *,
     limit: int = 20,
     runner_fn: Callable[..., dict[str, Any]] = call_runner,
@@ -225,10 +279,12 @@ def sweep_pending_submissions(
     )
     processed = 0
     for sub in rows:
-        cases = cases_loader(db, sub)
-        if not cases:
-            continue
-        result = process_judge_job(db, sub.id, cases, runner_fn=runner_fn)
+        result = process_submission_from_db(
+            db,
+            sub.id,
+            cases_loader=cases_loader,
+            runner_fn=runner_fn,
+        )
         if result is not None:
             processed += 1
     return processed
