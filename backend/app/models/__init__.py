@@ -5,10 +5,13 @@ from app.models.enums import (
     ComparisonMode,
     EmailStatus,
     EmailTemplateType,
+    ProblemDifficulty,
+    ProblemStatus,
     SubmissionStatus,
     UserRole,
     Verdict,
 )
+from app.models.problem import Problem, ProblemStarterCode, ReferenceSolution, TestCase
 from app.models.settings import PlatformSettings
 from app.models.submission import Submission, SubmissionCaseResult
 from app.models.user import AuthToken, User, UserSession
@@ -22,9 +25,15 @@ __all__ = [
     "EmailStatus",
     "EmailTemplateType",
     "PlatformSettings",
+    "Problem",
+    "ProblemDifficulty",
+    "ProblemStarterCode",
+    "ProblemStatus",
+    "ReferenceSolution",
     "Submission",
     "SubmissionCaseResult",
     "SubmissionStatus",
+    "TestCase",
     "User",
     "UserRole",
     "UserSession",

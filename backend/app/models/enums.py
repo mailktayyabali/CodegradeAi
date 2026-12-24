@@ -50,3 +50,15 @@ class Verdict(StrEnum):
     MLE = "MLE"
     OLE = "OLE"
     IE = "IE"
+
+
+class ProblemDifficulty(StrEnum):
+    EASY = "EASY"
+    MEDIUM = "MEDIUM"
+    HARD = "HARD"
+
+
+class ProblemStatus(StrEnum):
+    DRAFT = "DRAFT"
+    PUBLISHED = "PUBLISHED"
+    ARCHIVED = "ARCHIVED"
