@@ -22,7 +22,7 @@ class PlatformSettings(Base):
     ai_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     smtp_host: Mapped[str] = mapped_column(String(255), nullable=False, default="mailpit")
     smtp_port: Mapped[int] = mapped_column(Integer, nullable=False, default=1025)
-    smtp_from_email: Mapped[str] = mapped_column(String(255), nullable=False, default="noreply@codegrade.local")
+    smtp_from_email: Mapped[str] = mapped_column(String(255), nullable=False, default="noreply@codegrade.dev")
     smtp_from_name: Mapped[str] = mapped_column(String(150), nullable=False, default="CodeGrade AI")
     smtp_use_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(

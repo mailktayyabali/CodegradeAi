@@ -118,7 +118,20 @@
 
 ---
 
-### Entry #007 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #007 — Fix Admin Login 422 on Reserved `.local` Email Default
+- **Date:** 2026-12-24
+- **Team Member:** Both
+- **AI Tool / Model:** Google Antigravity
+- **Task:** Diagnose and fix `422 Unprocessable Entity` on `POST /api/auth/admin/login` when signing in with the default seeded admin email.
+- **Prompt Summary:** Reported `422 (Unprocessable Entity)` on `:3000/api/auth/admin/login` and asked to fix defaults across the repo.
+- **Output Summary:** Replaced `@codegrade.local` with `@codegrade.dev` across `.env.example`, `docker-compose.yml`, `backend/app/core/config.py`, `backend/app/models/settings.py`, `backend/tests/test_seed.py`, and `frontend/src/app/admin/login/page.tsx`; added Pydantic `EmailStr` validation inside `backend/app/cli/seed.py` (`seed_essentials`) and a regression test verifying `.local` is rejected at seed time and valid seeded emails pass `LoginRequest`.
+- **What Was Wrong, Insecure, or Hallucinated:** Default `ADMIN_EMAIL=admin@codegrade.local` and `SMTP_FROM_EMAIL=noreply@codegrade.local` used the reserved `.local` TLD, which `email-validator` v2 rejects in Pydantic `EmailStr` (`LoginRequest`, `UserOut`, `PlatformSettingsUpdate`). Because `seed.py` skipped `EmailStr` validation and `test_auth.py` used `@example.com`, the mismatch only surfaced on manual browser login.
+- **How We Detected It:** Manual browser login attempt at `/admin/login` returning `422`, reproduced locally via `LoginRequest(email='admin@codegrade.local', ...)`.
+- **What We Changed:** Switched all default emails to `@codegrade.dev`, added `TypeAdapter(EmailStr)` validation in `seed_essentials()`, and added `test_seed_rejects_reserved_local_domain`.
+
+---
+
+### Entry #008 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -212,14 +225,19 @@
 - **How We Detected It:** Pre-commit security and SQLAlchemy lifecycle review.
 - **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-016`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-018`).
 
-### Case Study #5 — `[e.g., Hallucinated Library Flag / Broken Zombie Process Cleanup]`
-- **Date & Phase:** `...`
-- **AI Tool Used:** `...`
-- **Prompt Given:** `...`
-- **Flawed AI Output:** `...`
-- **Vulnerability / Bug Analysis:** `...`
-- **How We Detected It:** `...`
-- **Verified Fix:** `...`
+### Case Study #5 — Default `.local` Admin Email Passing Seed But Failing Login (`422`)
+- **Date & Phase:** `Phase 1/2 Live Testing (2026-12-24)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Configure default `ADMIN_EMAIL` / `SMTP_FROM_EMAIL` in `.env.example`, `docker-compose.yml`, `config.py`, and the essentials seeder.
+- **Flawed AI Output:**
+  ```env
+  ADMIN_EMAIL=admin@codegrade.local
+  SMTP_FROM_EMAIL=noreply@codegrade.local
+  ```
+  combined with `seed_essentials()` inserting `env.admin_email` without running Pydantic `EmailStr` validation.
+- **Vulnerability / Bug Analysis:** `email-validator` v2 (used by Pydantic `EmailStr` in `LoginRequest`, `UserOut`, and `PlatformSettingsUpdate`) rejects the special-use `.local` TLD. Because unit tests in `test_auth.py` used `admin@example.com` while `test_seed.py` tested `admin@codegrade.local` without submitting it to `LoginRequest`, the seeder created an admin account that could never log in (`HTTP 422`).
+- **How We Detected It:** Manual browser sign-in at `http://localhost:3000/admin/login` returned `422 Unprocessable Entity`, confirmed via direct `LoginRequest` validation test.
+- **Verified Fix:** Replaced `@codegrade.local` with `@codegrade.dev` across `.env.example`, `docker-compose.yml`, `config.py`, `settings.py`, `test_seed.py`, and `admin/login/page.tsx`, added `TypeAdapter(EmailStr)` validation to `seed_essentials()`, and added regression tests in `backend/tests/test_seed.py`.
 
 ---
 

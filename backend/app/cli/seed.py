@@ -1,6 +1,7 @@
 import argparse
 import sys
 
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -10,6 +11,8 @@ from app.db.session import SessionLocal
 from app.models.enums import UserRole
 from app.models.user import User
 from app.services.settings_service import get_or_create_platform_settings
+
+_email_adapter = TypeAdapter(EmailStr)
 
 
 def seed_essentials(db: Session) -> bool:
@@ -25,6 +28,13 @@ def seed_essentials(db: Session) -> bool:
 
     if not admin_email:
         raise RuntimeError("ADMIN_EMAIL must be configured.")
+
+    try:
+        admin_email = str(_email_adapter.validate_python(admin_email)).lower()
+    except ValidationError as exc:
+        raise RuntimeError(
+            f"ADMIN_EMAIL '{admin_email}' is not a valid email address (avoid reserved TLDs like .local)."
+        ) from exc
 
     if env.is_production and not admin_password:
         raise RuntimeError("ADMIN_PASSWORD must be set in production mode before seeding.")

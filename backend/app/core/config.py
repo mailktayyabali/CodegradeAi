@@ -43,10 +43,10 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_use_tls: bool = False
-    smtp_from_email: str = "noreply@codegrade.local"
+    smtp_from_email: str = "noreply@codegrade.dev"
     smtp_from_name: str = "CodeGrade AI"
 
-    admin_email: str = "admin@codegrade.local"
+    admin_email: str = "admin@codegrade.dev"
     admin_password: str = ""
 
     cors_origins: str = "http://localhost:3000"

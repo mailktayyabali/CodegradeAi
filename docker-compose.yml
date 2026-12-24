@@ -118,9 +118,9 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
-      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@codegrade.local}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@codegrade.dev}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-CodeGrade AI}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@codegrade.local}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@codegrade.dev}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change_me_strong_admin_password}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -167,7 +167,7 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
-      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@codegrade.local}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@codegrade.dev}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-CodeGrade AI}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_API_KEY: ${LLM_API_KEY:-}
