@@ -173,7 +173,26 @@
 
 ---
 
-### Entry #011 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #011 — Diagnosing & Fixing Three Live Docker HTTP 500 Errors
+- **Date:** `2026-12-25`
+- **Team Member:** `Team`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Debug and resolve HTTP 500 on /api/admin/system/status, /api/admin/users, and /api/problems`
+- **Exact Prompt (or Key Excerpt):**
+  ```text
+  :3000/api/admin/system/status:1 Failed to load resource: 500
+  GET http://localhost:3000/api/admin/users?page=1&page_size=20 500
+  GET http://localhost:3000/api/problems?page=1&page_size=50 500
+  why these error occur and solve it
+  ```
+- **Output Summary:** Inspected Docker Compose backend logs and Alembic revision. Found PostgreSQL stuck at `0001_phase1_core` (missing `submissions` and `problems` tables from `0002` and `0003`) and `UserOut.email: EmailStr` throwing `ValidationError` on the legacy persisted `admin@codegrade.local` row.
+- **What Was Wrong, Insecure, or Hallucinated:** Response schema `UserOut` unnecessarily re-validated persisted DB emails with `EmailStr`, turning a single legacy `.local` row into an outage for the entire admin users table. In addition, the running database volume had not yet been migrated to `0003_phase3_problems`.
+- **How We Detected It:** `docker compose logs backend`, `docker compose exec -T backend alembic current`, and inspecting `users` rows inside the container DB.
+- **What We Changed:** Changed `UserOut.email` to `str` (`ADR-023`), kept `EmailStr` on all input DTOs, added `test_admin_list_users_serializes_legacy_reserved_tld_email`, rebuilt `backend`/`worker`, and ran `alembic upgrade head` (`0003_phase3_problems`).
+
+---
+
+### Entry #012 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`

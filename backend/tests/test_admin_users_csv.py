@@ -125,3 +125,23 @@ def test_admin_bulk_csv_student_import(client: TestClient, db_session: Session) 
     s102 = db_session.query(User).filter(User.email == "s102@example.com").first()
     assert s102 is not None
     assert s102.email_verified_at is None
+
+
+def test_admin_list_users_serializes_legacy_reserved_tld_email(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user_in_db(
+        db_session, email="admin@example.com", full_name="Current Admin", role=UserRole.ADMIN
+    )
+    create_user_in_db(
+        db_session,
+        email="legacy@codegrade.local",
+        full_name="Legacy Admin",
+        role=UserRole.ADMIN,
+    )
+    login_and_get_csrf(client, email="admin@example.com", admin_portal=True)
+
+    resp = client.get("/api/admin/users?page=1&page_size=20")
+    assert resp.status_code == 200
+    emails = [item["email"] for item in resp.json()["items"]]
+    assert "legacy@codegrade.local" in emails

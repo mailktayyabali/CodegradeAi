@@ -34,6 +34,7 @@
 | [ADR-020](#adr-020-reference-verification-invalidation-zip-security-and-zero-html-markdown) | Reference Verification Invalidation, ZIP Security & Zero-HTML Markdown Preview | 3 | `ACCEPTED` | 2026-12-24 |
 | [ADR-021](#adr-021-shared-repository-ai-agent-rules-via-agentsmd) | Shared Repository AI Agent Rules via `AGENTS.md` | 3 | `ACCEPTED` | 2026-12-24 |
 | [ADR-022](#adr-022-modular-decomposition-post-marker-tle-timing--sql-pagination-fixes) | Modular Decomposition, Post-Marker `TLE` Timing & SQL Pagination Fixes | 2–3 | `ACCEPTED` | 2026-12-25 |
+| [ADR-023](#adr-023-output-dto-email-serialization-resilience-useroutemail-str) | Output DTO Email Serialization Resilience (`UserOut.email: str`) | 1–3 | `ACCEPTED` | 2026-12-25 |
 
 ---
 
@@ -378,6 +379,25 @@
   3. *Splitting `Problem` API routes into separate URL prefixes:* **Not taken** because changing existing endpoint paths would break frontend callers and API contracts; Python sub-routers preserve every exact URL.
 - **Trade-offs / Risks:** Slightly more files to navigate, offset by clear domain boundaries (`<= ~320` lines per file). Note that `execute_batch` still compiles once per test case inside ephemeral containers—addressed separately if 50-user load testing shows compile latency bottlenecks.
 - **Files Affected:** [runner/ruff.toml](file:///d:/CodegradeAi/runner/ruff.toml), [runner/app/container_spec.py](file:///d:/CodegradeAi/runner/app/container_spec.py), [runner/app/stream_io.py](file:///d:/CodegradeAi/runner/app/stream_io.py), [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/app/schemas.py](file:///d:/CodegradeAi/runner/app/schemas.py), [backend/app/api/problems/](file:///d:/CodegradeAi/backend/app/api/problems/__init__.py), [backend/app/api/admin/](file:///d:/CodegradeAi/backend/app/api/admin/__init__.py), [backend/app/api/auth/](file:///d:/CodegradeAi/backend/app/api/auth/__init__.py), [backend/app/services/problem_service.py](file:///d:/CodegradeAi/backend/app/services/problem_service.py), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml), [frontend/src/components/teacher/problem-editor/](file:///d:/CodegradeAi/frontend/src/components/teacher/problem-editor/StatementTab.tsx), [frontend/src/components/admin/](file:///d:/CodegradeAi/frontend/src/components/admin/CreateUserModal.tsx), [backend/tests/test_problems.py](file:///d:/CodegradeAi/backend/tests/test_problems.py), [runner/tests/test_sandbox_unit.py](file:///d:/CodegradeAi/runner/tests/test_sandbox_unit.py).
+
+---
+
+### ADR-023: Output DTO Email Serialization Resilience (`UserOut.email: str`)
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-25
+- **Phase:** Phase 1–3 Live Stack Fix
+- **Decided By:** Team + AI Assistant (500 Error Diagnosis)
+- **Context:** Live Docker Compose testing returned HTTP 500 on three endpoints: `GET /api/admin/system/status` (`UndefinedTable: relation "submissions" does not exist`), `GET /api/problems` (`UndefinedTable: relation "problems" does not exist`), and `GET /api/admin/users` (`ValidationError` inside `UserOut.model_validate` rejecting a legacy `admin@codegrade.local` row created before `@codegrade.local` was replaced with `@codegrade.dev`).
+- **Step / Action Taken:**
+  1. Changed `UserOut.email` from `EmailStr` to `str` in `backend/app/schemas/auth.py` while keeping `EmailStr` validation on all write/input schemas (`RegisterRequest`, `LoginRequest`, `ResendVerificationRequest`, `ForgotPasswordRequest`, `AdminUserCreate`, `AdminUserUpdate`, `PlatformSettingsUpdate`).
+  2. Added regression test `test_admin_list_users_serializes_legacy_reserved_tld_email` in `backend/tests/test_admin_users_csv.py`.
+  3. Rebuilt `backend` and `worker` and ran `alembic upgrade head` in the running Docker PostgreSQL database (advancing from `0001_phase1_core` to `0003_phase3_problems`).
+- **Reason Behind the Decision (Why Taken):** Output DTOs represent already-persisted database rows and must never crash an entire listing endpoint with HTTP 500 if a legacy or reserved-TLD email exists. Using `str` on `UserOut.email` matches `AuditLogOut`, `EmailLogOut`, and `PlatformSettingsOut`, while keeping strict `EmailStr` validation on incoming requests prevents new invalid/reserved-TLD emails from being accepted.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Manually deleting `admin@codegrade.local` without changing `UserOut`:* **Not taken** because any future imported or migrated legacy row would break `GET /api/admin/users` again with an unhandled HTTP 500.
+  2. *Removing `EmailStr` from input schemas:* **Not taken** because new account creation, login, and settings updates should still validate email format and reject reserved TLDs like `.local`.
+- **Trade-offs / Risks:** `UserOut` no longer re-validates persisted emails on read; write-path validation remains enforced by `EmailStr` on all mutating endpoints and `seed_essentials()`.
+- **Files Affected:** [backend/app/schemas/auth.py](file:///d:/CodegradeAi/backend/app/schemas/auth.py), [backend/tests/test_admin_users_csv.py](file:///d:/CodegradeAi/backend/tests/test_admin_users_csv.py), [docs/AI_USAGE_LOG.md](file:///d:/CodegradeAi/docs/AI_USAGE_LOG.md), [docs/TEST_CASE_DOCUMENT.md](file:///d:/CodegradeAi/docs/TEST_CASE_DOCUMENT.md).
 
 ---
 
