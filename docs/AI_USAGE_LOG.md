@@ -232,7 +232,19 @@
 
 ---
 
-### Entry #015 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #015 — Phase 4 Fixup: Submit Row Lock, `Run` Semaphore, Solve IDE Draft Safety & Admin Tests View
+- **Date:** `2026-12-29`
+- **Team Member:** `Team + AI Assistant`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Resolve top post-Phase-4 gap-analysis findings before starting Phase 5`
+- **Output Summary:** Added `with_for_update()` locking on `TestEnrollment` inside `submit_solution`/`start_test_attempt`/`finish_test_attempt`, bounded `_RUN_SEMAPHORE` (`429`) + `max_timeout_s=30.0` on `POST /run`, fixed Solve IDE unsaved draft caching/flushing, added Finish Test button, expiry lockout/redirect, hidden-tab poll skip, and Submission History list, added `/admin/tests` read-only UI page, silenced pytest collection warnings via `__test__ = False`, added `test_phase4_fixup_staff_routes_run_semaphore_and_finish_lock`, and recorded `ADR-029`.
+- **What Was Wrong, Insecure, or Hallucinated:** While applying `for_update=True` in `student_routes.py`, a bulk `edit_file` replacement accidentally matched 7 occurrences (including `GET` routes and `POST /run` before the external HTTP call!). Caught immediately via `Select-String` and reverted on all `GET`, `draft`, and `run` routes so DB row locks are never held during network I/O.
+- **How We Detected It:** Post-edit `Select-String` audit on `for_update=True` in `student_routes.py`.
+- **What We Changed:** Narrowed `for_update=True` strictly to `start_test_attempt`, `submit_solution`, and `finish_test_attempt`, and verified `backend` `pytest` + `ruff`.
+
+---
+
+### Entry #016 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`

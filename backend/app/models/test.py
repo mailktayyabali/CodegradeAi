@@ -23,6 +23,7 @@ from app.models.enums import AggregationMode, IntegrityEventType, ScoringMode
 class Test(Base):
     """Timed coding assessment referencing published problems from the bank."""
 
+    __test__ = False
     __tablename__ = "tests"
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -80,6 +81,7 @@ class Test(Base):
 class TestProblem(Base):
     """Association between a timed test and a published problem."""
 
+    __test__ = False
     __tablename__ = "test_problems"
     __table_args__ = (UniqueConstraint("test_id", "problem_id", name="uq_test_problem"),)
 
@@ -99,6 +101,7 @@ class TestProblem(Base):
 class TestEnrollment(Base):
     """Student assignment/join state and server-authoritative exam deadline."""
 
+    __test__ = False
     __tablename__ = "test_enrollments"
     __table_args__ = (UniqueConstraint("test_id", "student_id", name="uq_test_enrollment"),)
 

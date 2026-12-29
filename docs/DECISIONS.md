@@ -40,6 +40,7 @@
 | [ADR-026](#adr-026-nextjs-proxy-security-header-forwarding-xff-trust-gate--body-cap) | Next.js Proxy Security Header Forwarding, `X-Forwarded-For` Trust Gate & Body Cap | 1–4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-027](#adr-027-server-authoritative-exam-window-enrollment-gate--in-flight-lock) | Server-Authoritative Exam Window, Enrollment Gate & In-Flight Submission Lock | 4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-028](#adr-028-separate-non-persisted-public-run-vs-queued-submit--monaco-wrapper) | Separate Non-Persisted Public `Run` vs Queued `Submit` & Dynamic Monaco Wrapper | 4 | `ACCEPTED` | 2026-12-29 |
+| [ADR-029](#adr-029-phase-4-concurrency-hardening-run-semaphore-and-solve-ide-draft-safety) | Phase 4 Concurrency Hardening, `Run` Semaphore & Solve IDE Draft Safety | 4 | `ACCEPTED` | 2026-12-29 |
 
 ---
 
@@ -506,6 +507,26 @@
   3. *Importing Monaco synchronously:* **Not taken** because Next.js 15 SSR fails on browser-only globals.
 - **Trade-offs / Risks:** `npm install` + `next build` must run inside Docker/Node environment to install `@monaco-editor/react` and regenerate `package-lock.json`.
 - **Files Affected:** [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/api/tests/helpers.py](file:///d:/CodegradeAi/backend/app/api/tests/helpers.py), [backend/app/schemas/test.py](file:///d:/CodegradeAi/backend/app/schemas/test.py), [frontend/package.json](file:///d:/CodegradeAi/frontend/package.json), [frontend/src/components/CodeEditor.tsx](file:///d:/CodegradeAi/frontend/src/components/CodeEditor.tsx), [frontend/src/app/student/tests/[id]/solve/page.tsx](file:///d:/CodegradeAi/frontend/src/app/student/tests/[id]/solve/page.tsx).
+
+---
+
+### ADR-029: Phase 4 Concurrency Hardening, `Run` Semaphore & Solve IDE Draft Safety
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-29
+- **Phase:** Phase 4 Fixup
+- **Decided By:** Senior Engineering Audit + Team Selection
+- **Context:** Post-Phase-4 gap analysis flagged four concrete issues before moving to Phase 5: (1) TOCTOU race between `has_in_flight_submission()` and `enqueue_submission()` on concurrent `POST /submit` requests; (2) synchronous `POST /run` using up to `180s` timeout could saturate FastAPI's threadpool; (3) Solve IDE dropped unsaved edits when switching languages, did not flush pending debounced autosave on problem switch/unmount, lacked a Finish Test button & expiry lockout, and lacked a Submission History view; (4) Admin had no `/admin/tests` UI page despite `FEAT-208` being marked complete.
+- **Step / Action Taken:**
+  1. Added `for_update=True` (`with_for_update()`) on `TestEnrollment` strictly inside `submit_solution`, `start_test_attempt`, and `finish_test_attempt` (leaving `GET`, `draft`, and `run` lock-free).
+  2. Added bounded `_RUN_SEMAPHORE = threading.BoundedSemaphore(8)` failing fast with `429` plus optional `max_timeout_s=30.0` parameter on `call_runner()` for `POST /run`.
+  3. Updated `solve/page.tsx` with `localDraftsRef` map, `flushPendingDraft()` on problem/language switch/unmount/submit/finish/expiry, **Finish Test** button, expiry lockout/redirect, hidden-tab poll skip, `IE` user notice, and Submission History list.
+  4. Added read-only `/admin/tests` overview UI page + sidebar nav link, and added `__test__ = False` on `TestCase`, `Test`, `TestProblem`, and `TestEnrollment` to silence pytest collection warnings.
+- **Reason Behind the Decision (Why Taken):** Serializes concurrent submit/start/finish mutations on PostgreSQL without adding extra lock infrastructure, prevents `Run` spikes from starving API threads, protects student code from disappearing during language/problem switches, and makes Admin `FEAT-208` genuinely complete on both API and UI.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Adding `with_for_update()` to `POST /run`:* **Not taken** because holding a database row lock across a synchronous HTTP call to the runner would stall concurrent autosaves and submissions.
+  2. *Hand-editing `frontend/package-lock.json` for `@monaco-editor/react`:* **Not taken** because hand-edited lockfiles are fragile and insecure; `npm install` must regenerate `package-lock.json` inside Node/Docker before the next `npm ci` build.
+- **Trade-offs / Risks:** `frontend/package-lock.json` still requires regeneration in a Node/Docker environment before `frontend/Dockerfile`'s `npm ci` will succeed; Monaco self-hosting (replacing default jsDelivr CDN) remains a follow-up for offline demos.
+- **Files Affected:** [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/services/runner_client.py](file:///d:/CodegradeAi/backend/app/services/runner_client.py), [backend/app/models/problem.py](file:///d:/CodegradeAi/backend/app/models/problem.py), [backend/app/models/test.py](file:///d:/CodegradeAi/backend/app/models/test.py), [backend/tests/test_phase4_tests_ide.py](file:///d:/CodegradeAi/backend/tests/test_phase4_tests_ide.py), [frontend/src/app/student/tests/[id]/solve/page.tsx](file:///d:/CodegradeAi/frontend/src/app/student/tests/[id]/solve/page.tsx), [frontend/src/app/admin/(protected)/tests/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/tests/page.tsx), [frontend/src/app/admin/(protected)/layout.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/layout.tsx).
 
 ---
 

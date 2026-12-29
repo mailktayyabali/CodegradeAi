@@ -62,7 +62,7 @@
 | `FEAT-205` | Email delivery log viewer & manual retry trigger | Sec 3.7 | Admin | 1 | `IMPLEMENTED` | `GET /api/admin/email-logs`, `POST /api/admin/email-logs/{id}/retry`, [admin/(protected)/email-logs/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/email-logs/page.tsx) |
 | `FEAT-206` | System monitor (DB/Redis/Runner health, worker heartbeats, user counts, email queue counts) | Sec 2 | Admin | 1 | `IMPLEMENTED` | `GET /api/admin/system/status`, [admin/(protected)/dashboard/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/dashboard/page.tsx) |
 | `FEAT-207` | Live judging queue monitor counters (`queued`, `running`, `failed` submissions) | Sec 2 | Admin | 2 | `IMPLEMENTED` | Wired to `submissions` table in [admin/system.py](file:///d:/CodegradeAi/backend/app/api/admin/system.py) & [dashboard/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/dashboard/page.tsx); tested in [test_judge_worker.py](file:///d:/CodegradeAi/backend/tests/test_judge_worker.py) |
-| `FEAT-208` | Admin global read-only overview of all problems, tests, and submissions | Sec 2 | Admin | 3–4 | `IMPLEMENTED` | Read-only access enabled across `GET /api/problems`, `GET /api/tests`, `GET /api/tests/{id}/submissions`, `GET /api/tests/{id}/drafts`, `GET /api/tests/{id}/integrity-events`, [admin/problems/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/problems/page.tsx) |
+| `FEAT-208` | Admin global read-only overview of all problems, tests, and submissions | Sec 2 | Admin | 3–4 | `IMPLEMENTED` | Read-only APIs (`GET /api/problems`, `GET /api/tests`, `.../submissions`, `.../drafts`, `.../integrity-events`) + UI ([admin/problems/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/problems/page.tsx), [admin/tests/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/tests/page.tsx)) |
 
 ### Domain 4: Self-Hosted Sandboxed Code Execution Engine
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
@@ -140,7 +140,7 @@
 ### Domain 11: Mandatory Testing, Simulation & Course Reports
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
-| `FEAT-1001` | Unit & API/RBAC integration suites (`>=70%` backend coverage) | Sec 6 | QA | 1–8 | `PARTIAL` | 43 backend tests (`85%` coverage) + 9 runner unit tests passing for Phases 0–4; remaining suites in Phases 5–8 |
+| `FEAT-1001` | Unit & API/RBAC integration suites (`>=70%` backend coverage) | Sec 6 | QA | 1–8 | `PARTIAL` | 44 backend tests (`86%+` coverage, 0 collection warnings) + 9 runner unit tests passing for Phases 0–4; remaining suites in Phases 5–8 |
 | `FEAT-1002` | Automated Hidden Test Case Sentinel Leak Crawler | Sec 6 | QA | 8 | `PLANNED` | — |
 | `FEAT-1003` | Execution Engine Verdict Matrix (every language $\times$ all verdicts) | Sec 6 | QA | 2, 8 | `PLANNED` | — |
 | `FEAT-1004` | Malicious Submission Containment Suite (fork bomb, RAM bomb, infinite loop, output flood, host/env/test hunt, network, disk fill) | Sec 6 | QA | 2, 8 | `PLANNED` | — |

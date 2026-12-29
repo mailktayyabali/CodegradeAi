@@ -332,3 +332,106 @@ def test_phase4_full_timed_test_flow_idor_zero_leak_and_auto_submit(
     db_session.refresh(enroll)
     assert enroll.auto_submitted is True
     assert enroll.submitted_at is not None
+
+
+def test_phase4_fixup_staff_routes_run_semaphore_and_finish_lock(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.api.tests.student_routes as student_routes_mod
+
+    monkeypatch.setattr("app.api.tests.get_redis_client", lambda: None)
+
+    create_user_in_db(
+        db_session, email="t_fix@example.com", full_name="Teacher Fix", role=UserRole.TEACHER
+    )
+    create_user_in_db(
+        db_session, email="s_fix@example.com", full_name="Student Fix", role=UserRole.STUDENT
+    )
+    create_user_in_db(
+        db_session, email="a_fix@example.com", full_name="Admin Fix", role=UserRole.ADMIN
+    )
+
+    t_csrf = login_and_get_csrf(client, email="t_fix@example.com")
+    t_headers = {"X-CSRF-Token": t_csrf}
+    pid = _publish_problem_with_sentinels(client, t_headers, monkeypatch)
+
+    now = utcnow()
+    created = client.post(
+        "/api/tests",
+        headers=t_headers,
+        json={
+            "title": "Fixup Quiz",
+            "opens_at": (now - timedelta(minutes=5)).isoformat(),
+            "closes_at": (now + timedelta(hours=2)).isoformat(),
+            "duration_minutes": 30,
+            "allowed_languages": ["python"],
+            "problems": [{"problem_id": pid}],
+        },
+    )
+    assert created.status_code == 201
+    test_id = created.json()["id"]
+
+    # Staff update & search
+    upd = client.patch(
+        f"/api/tests/{test_id}",
+        headers=t_headers,
+        json={"title": "Fixup Quiz Updated", "duration_minutes": 45},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["title"] == "Fixup Quiz Updated"
+    assert upd.json()["duration_minutes"] == 45
+
+    listed = client.get("/api/tests?search=Updated")
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+
+    # Assign & verify admin read-only access
+    client.post(
+        f"/api/tests/{test_id}/assign",
+        headers=t_headers,
+        json={"student_emails": ["s_fix@example.com"]},
+    )
+    a_csrf = login_and_get_csrf(client, email="a_fix@example.com", admin_portal=True)
+    assert client.get(f"/api/tests/{test_id}/submissions").status_code == 200
+    assert (
+        client.patch(
+            f"/api/tests/{test_id}",
+            headers={"X-CSRF-Token": a_csrf},
+            json={"title": "Admin Blocked"},
+        ).status_code
+        == 403
+    )
+
+    # Student starts attempt; verify /run fails fast with 429 when semaphore is exhausted
+    s_csrf = login_and_get_csrf(client, email="s_fix@example.com")
+    s_headers = {"X-CSRF-Token": s_csrf}
+    assert client.post(f"/api/student/tests/{test_id}/start", headers=s_headers).status_code == 200
+
+    class _BusySem:
+        def acquire(self, blocking: bool = False) -> bool:
+            assert blocking is False
+            return False
+
+        def release(self) -> None:
+            pass
+
+    monkeypatch.setattr(student_routes_mod, "_RUN_SEMAPHORE", _BusySem())
+    busy_run = client.post(
+        f"/api/student/tests/{test_id}/problems/{pid}/run",
+        headers=s_headers,
+        json={"language": "python", "source_code": "print(1)"},
+    )
+    assert busy_run.status_code == 429
+
+    # Finish locks attempt -> subsequent draft writes rejected
+    fin = client.post(f"/api/student/tests/{test_id}/finish", headers=s_headers)
+    assert fin.status_code == 200
+    assert fin.json()["submitted_at"] is not None
+
+    late_draft = client.put(
+        f"/api/student/tests/{test_id}/problems/{pid}/draft",
+        headers=s_headers,
+        json={"language": "python", "source_code": "print(2)"},
+    )
+    assert late_draft.status_code == 400
+

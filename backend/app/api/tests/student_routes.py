@@ -1,4 +1,5 @@
 import json
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -51,6 +52,9 @@ from app.services.settings_service import get_or_create_platform_settings
 from app.services.test_service import compute_effective_deadline, is_enrollment_active
 
 MAX_INTEGRITY_METADATA_BYTES = 2048
+MAX_CONCURRENT_RUNS = 8
+RUN_MAX_TIMEOUT_S = 30.0
+_RUN_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
 
 router = APIRouter(
     prefix="/api/student",
@@ -60,13 +64,18 @@ router = APIRouter(
 
 
 def _get_enrollment_or_403(
-    db: Session, test_id: uuid.UUID, student_id: uuid.UUID
+    db: Session,
+    test_id: uuid.UUID,
+    student_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> TestEnrollment:
-    enrollment = (
-        db.query(TestEnrollment)
-        .filter(TestEnrollment.test_id == test_id, TestEnrollment.student_id == student_id)
-        .first()
+    query = db.query(TestEnrollment).filter(
+        TestEnrollment.test_id == test_id, TestEnrollment.student_id == student_id
     )
+    if for_update:
+        query = query.with_for_update()
+    enrollment = query.first()
     if enrollment is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -175,7 +184,7 @@ def start_test_attempt(
 ) -> StudentEnrollmentOut:
     _, user = auth
     test = load_test_or_404(db, test_id)
-    enrollment = _get_enrollment_or_403(db, test.id, user.id)
+    enrollment = _get_enrollment_or_403(db, test.id, user.id, for_update=True)
     now = utcnow()
 
     if now < ensure_utc(test.opens_at):
@@ -421,14 +430,23 @@ def run_public_and_custom(
         runner_cases.append({"case_id": "custom", "stdin": ""})
         meta_by_id["custom"] = ("Custom Input", True, "", None)
 
-    raw_resp = call_runner(
-        language=lang,
-        source_code=payload.source_code,
-        cases=runner_cases,
-        time_limit_ms=problem.time_limit_ms,
-        memory_limit_mb=problem.memory_limit_mb,
-        stop_on_first_fail=False,
-    )
+    if not _RUN_SEMAPHORE.acquire(blocking=False):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Runner is currently busy with other test runs. Please retry shortly.",
+        )
+    try:
+        raw_resp = call_runner(
+            language=lang,
+            source_code=payload.source_code,
+            cases=runner_cases,
+            time_limit_ms=problem.time_limit_ms,
+            memory_limit_mb=problem.memory_limit_mb,
+            stop_on_first_fail=False,
+            max_timeout_s=RUN_MAX_TIMEOUT_S,
+        )
+    finally:
+        _RUN_SEMAPHORE.release()
     compile_status = str(raw_resp.get("compile_status", "OK"))
     compile_output = str(raw_resp.get("compile_output") or "")
     if compile_status in {"CE", "IE"}:
@@ -492,7 +510,8 @@ def submit_solution(
 ) -> StudentSubmissionOut:
     _, user = auth
     test = load_test_or_404(db, test_id)
-    enrollment = _get_enrollment_or_403(db, test.id, user.id)
+    # Lock the enrollment row (FOR UPDATE on PostgreSQL) so concurrent submits serialize cleanly.
+    enrollment = _get_enrollment_or_403(db, test.id, user.id, for_update=True)
     if not is_enrollment_active(test, enrollment):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -602,7 +621,7 @@ def finish_test_attempt(
 ) -> StudentEnrollmentOut:
     _, user = auth
     test = load_test_or_404(db, test_id)
-    enrollment = _get_enrollment_or_403(db, test.id, user.id)
+    enrollment = _get_enrollment_or_403(db, test.id, user.id, for_update=True)
     if enrollment.submitted_at is None:
         enrollment.submitted_at = utcnow()
         db.commit()

@@ -109,6 +109,7 @@ class ProblemStarterCode(Base):
 class TestCase(Base):
     """Public or hidden test case (hidden rows MUST NEVER reach student serializers)."""
 
+    __test__ = False
     __tablename__ = "test_cases"
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
