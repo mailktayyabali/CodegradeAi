@@ -93,8 +93,8 @@ def get_system_status(db: Session = Depends(get_db)) -> SystemStatusResponse:
     redis_client = admin_pkg.get_redis_client()
     if redis_client is not None:
         try:
-            keys = redis_client.keys("worker:heartbeat:*")
-            active_workers = sorted(k.replace("worker:heartbeat:", "") for k in keys)
+            keys = list(redis_client.scan_iter(match="worker:heartbeat:*", count=100))
+            active_workers = sorted(str(k).replace("worker:heartbeat:", "") for k in keys)
         except Exception:
             active_workers = []
 

@@ -36,6 +36,8 @@
 | [ADR-022](#adr-022-modular-decomposition-post-marker-tle-timing--sql-pagination-fixes) | Modular Decomposition, Post-Marker `TLE` Timing & SQL Pagination Fixes | 2–3 | `ACCEPTED` | 2026-12-25 |
 | [ADR-023](#adr-023-output-dto-email-serialization-resilience-useroutemail-str) | Output DTO Email Serialization Resilience (`UserOut.email: str`) | 1–3 | `ACCEPTED` | 2026-12-25 |
 | [ADR-024](#adr-024-compose-auto-built-sandbox-images--concurrent-judge-worker-pool) | Compose Auto-Built Sandbox Images & Concurrent Judge Worker Pool | 2–3 | `ACCEPTED` | 2026-12-25 |
+| [ADR-025](#adr-025-singleton-redis-pool-isolated-email-pool--non-blocking-scan) | Singleton Redis Pool, Isolated Email Pool & Non-Blocking `scan_iter` | 2–3 | `ACCEPTED` | 2026-12-29 |
+| [ADR-026](#adr-026-nextjs-proxy-security-header-forwarding-xff-trust-gate--body-cap) | Next.js Proxy Security Header Forwarding, `X-Forwarded-For` Trust Gate & Body Cap | 1–4 | `ACCEPTED` | 2026-12-29 |
 
 ---
 
@@ -420,6 +422,46 @@
   3. *Keeping a sequential single-threaded worker loop:* **Not taken** because 50-user concurrency requires parallel judging while keeping background email delivery responsive.
 - **Trade-offs / Risks:** First-time pull of `gcc:13-bookworm` and `eclipse-temurin:21-jdk-jammy` requires substantial Docker disk space (live build was blocked locally when host `C:` hit `0.00 GB` free during `gcc:13-bookworm` pull; switching C++/Java sandboxes to lightweight Alpine images is recommended after Docker Desktop storage is recovered).
 - **Files Affected:** [.gitattributes](file:///d:/CodegradeAi/.gitattributes), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml), [runner/sandboxes/python/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/python/Dockerfile), [runner/sandboxes/cpp/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/cpp/Dockerfile), [runner/sandboxes/java/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/java/Dockerfile), [runner/sandboxes/javascript/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/javascript/Dockerfile), [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [backend/tests/test_judge_worker.py](file:///d:/CodegradeAi/backend/tests/test_judge_worker.py).
+
+---
+
+### ADR-025: Singleton Redis Pool, Isolated Email Pool & Non-Blocking `scan_iter`
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-29
+- **Phase:** Pre-Phase 4 Hardening
+- **Decided By:** Senior Engineering Audit + Team Request
+- **Context:** Whole-project workflow gap analysis identified three scalability issues before Phase 4's high-frequency autosave/Run/polling traffic: (1) `get_redis_client()` constructed a new `ConnectionPool` on every call/loop tick; (2) `worker/main.py` executed synchronous SMTP calls (up to `10s` timeout) directly on the judge dispatcher loop, risking stalled judging during SMTP slowdowns; (3) `GET /api/admin/system/status` called blocking `redis_client.keys("worker:heartbeat:*")`.
+- **Step / Action Taken:**
+  1. Cached a thread-safe singleton Redis client keyed by `settings.redis_url` with `health_check_interval=30` in `backend/app/db/session.py`.
+  2. Added a dedicated 2-thread `email-worker` `ThreadPoolExecutor` + `BoundedSemaphore(2)` in `backend/app/worker/main.py` so both Redis email delivery and 10s DB email sweeps execute off the judge dispatcher thread.
+  3. Replaced `redis_client.keys(...)` with `redis_client.scan_iter(match="worker:heartbeat:*", count=100)` in `backend/app/api/admin/system.py`.
+- **Reason Behind the Decision (Why Taken):** Eliminates socket/pool churn under 50-user concurrency, isolates slow SMTP from judge latency (`<10s` median target), and prevents blocking Redis during admin monitor polling.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Leaving per-call `Redis.from_url()` and relying on garbage collection:* **Not taken** because repeated pool creation risks socket exhaustion and latency spikes during Phase 4/8 load.
+  2. *Setting a global `socket_timeout` on the shared Redis client:* **Not taken** because `blpop(timeout=3)` legitimately blocks and a shorter socket timeout would trigger spurious disconnects.
+  3. *Spawning a separate `email-worker` container in Compose:* **Not taken** because adding another container adds memory overhead with no benefit over a bounded 2-thread pool in the existing `worker` service.
+- **Trade-offs / Risks:** `email_workers=2` is fixed at 2 threads (sufficient for transactional SMTP without adding unnecessary env knobs).
+- **Files Affected:** [backend/app/db/session.py](file:///d:/CodegradeAi/backend/app/db/session.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [backend/app/api/admin/system.py](file:///d:/CodegradeAi/backend/app/api/admin/system.py), [backend/tests/test_pre_phase4_hardening.py](file:///d:/CodegradeAi/backend/tests/test_pre_phase4_hardening.py).
+
+---
+
+### ADR-026: Next.js Proxy Security Header Forwarding, `X-Forwarded-For` Trust Gate & Body Cap
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-29
+- **Phase:** Pre-Phase 4 Hardening
+- **Decided By:** Senior Engineering Security Audit + Team Request
+- **Context:** Auditing the runtime Next.js proxy (`frontend/src/app/api/[...path]/route.ts`) and `frontend/next.config.ts` revealed four edge-security gaps: (1) `/api/*` responses dropped FastAPI's security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Request-ID`); (2) client-supplied `X-Forwarded-For` was blindly forwarded, enabling IP spoofing against rate limiters; (3) `req.arrayBuffer()` buffered unbounded request bodies; (4) Next.js HTML routes emitted no security headers.
+- **Step / Action Taken:**
+  1. Forwarded FastAPI security response headers and `X-Request-ID` through `frontend/src/app/api/[...path]/route.ts`.
+  2. Gated forwarding of `X-Forwarded-For` behind `TRUST_PROXY_HEADERS === "true"` (default `false` in `.env.example` and `docker-compose.yml`).
+  3. Added `hasUnsafeSegment()` path traversal check (`400`) and streaming `readBoundedBody()` capped at `12 MB` (`413`) in the proxy.
+  4. Added `headers()` in `frontend/next.config.ts` setting `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'`.
+- **Reason Behind the Decision (Why Taken):** Preserves end-to-end defense-in-depth headers on both API and HTML responses, blocks `X-Forwarded-For` spoofing by default, prevents proxy memory exhaustion from oversized uploads, and rejects traversal segments early.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Applying `default-src 'self'` CSP on Next.js HTML responses:* **Not taken** because Next.js 15 inline hydration scripts and Phase 4 Monaco Editor web workers require either nonces or worker/blob allowances; strict `default-src 'self'` stays on FastAPI JSON responses while HTML pages enforce clickjacking/object/base-URI protection now.
+  2. *Unconditionally stripping `X-Forwarded-For` even behind a real proxy:* **Not taken** because production deployments behind Nginx/Cloudflare need per-client IPs for shared-network rate limiting once a trusted proxy overwrites the header.
+- **Trade-offs / Risks:** In default direct-Compose dev (`TRUST_PROXY_HEADERS=false`), all proxied requests share the `frontend` container IP for IP-based rate limits; per-account lockout (`MAX_LOGIN_ATTEMPTS`) still isolates individual accounts.
+- **Files Affected:** [frontend/src/app/api/[...path]/route.ts](file:///d:/CodegradeAi/frontend/src/app/api/[...path]/route.ts), [frontend/next.config.ts](file:///d:/CodegradeAi/frontend/next.config.ts), [.env.example](file:///d:/CodegradeAi/.env.example), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml).
 
 ---
 

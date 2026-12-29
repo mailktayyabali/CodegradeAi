@@ -131,7 +131,7 @@
 ### Domain 10: Database Seeding & CI/CD Pipeline
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
-| `FEAT-901` | Explicit containerized migrations (`alembic upgrade head`) | Sec 5 | System | 1 | `IMPLEMENTED` | [0001_phase1_core_tables.py](file:///d:/CodegradeAi/backend/alembic/versions/0001_phase1_core_tables.py) |
+| `FEAT-901` | Explicit containerized migrations (`alembic upgrade head`) | Sec 5 | System | 1–3 | `IMPLEMENTED` | [0001_phase1_core_tables.py](file:///d:/CodegradeAi/backend/alembic/versions/0001_phase1_core_tables.py), [0002_phase2_submissions.py](file:///d:/CodegradeAi/backend/alembic/versions/0002_phase2_submissions.py), [0003_phase3_problems.py](file:///d:/CodegradeAi/backend/alembic/versions/0003_phase3_problems.py) |
 | `FEAT-902` | Idempotent `--essentials` seed (env-var Admin + default settings; production guard against empty `ADMIN_PASSWORD`) | Sec 5 | System | 1 | `IMPLEMENTED` | [seed.py](file:///d:/CodegradeAi/backend/app/cli/seed.py), [test_seed.py](file:///d:/CodegradeAi/backend/tests/test_seed.py) |
 | `FEAT-903` | Full `--demo` seed (2+ Judges, 10+ Students, 10 verified problems with 2+ public & 8+ hidden tests, active test, sample submissions) | Sec 5 | System | 7 | `PLANNED` | `--demo` CLI flag stubbed in [seed.py](file:///d:/CodegradeAi/backend/app/cli/seed.py) |
 | `FEAT-904` | GitHub Actions CI (lint, tests, `>=70%` coverage gate, dependency & Trivy image scan, Docker build, main-only publish) | Sec 5 | System | 9 | `PLANNED` | — |
@@ -140,7 +140,7 @@
 ### Domain 11: Mandatory Testing, Simulation & Course Reports
 | ID | Feature | Spec Ref | Role(s) | Phase | Status | Code / Endpoints / UI Routes / Tests |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
-| `FEAT-1001` | Unit & API/RBAC integration suites (`>=70%` backend coverage) | Sec 6 | QA | 1–8 | `PARTIAL` | 39 backend tests (`86%` coverage) + 9 runner unit tests passing for Phases 0–3; remaining suites in Phases 4–8 |
+| `FEAT-1001` | Unit & API/RBAC integration suites (`>=70%` backend coverage) | Sec 6 | QA | 1–8 | `PARTIAL` | 42 backend tests (`86%+` coverage) + 9 runner unit tests passing for Phases 0–3 & pre-Phase-4 hardening; remaining suites in Phases 4–8 |
 | `FEAT-1002` | Automated Hidden Test Case Sentinel Leak Crawler | Sec 6 | QA | 8 | `PLANNED` | — |
 | `FEAT-1003` | Execution Engine Verdict Matrix (every language $\times$ all verdicts) | Sec 6 | QA | 2, 8 | `PLANNED` | — |
 | `FEAT-1004` | Malicious Submission Containment Suite (fork bomb, RAM bomb, infinite loop, output flood, host/env/test hunt, network, disk fill) | Sec 6 | QA | 2, 8 | `PLANNED` | — |
@@ -148,4 +148,4 @@
 | `FEAT-1006` | Playwright End-to-End Multi-Role Browser Suite | Sec 6 | QA | 8 | `PLANNED` | — |
 | `FEAT-1007` | OWASP ZAP Baseline Scan + Automated Security Tests (SQLi, XSS, CSRF, rate limit) | Sec 6 | QA | 9 | `PLANNED` | — |
 | `FEAT-1008` | Configurable Virtual-User Simulation (`N=50`, `<10s` median verdict, correctness & Mailpit assertions, resource report) | Sec 4, 6 | QA | 8 | `PLANNED` | — |
-| `FEAT-1009` | Living Course Deliverables (`TEST_CASE_DOCUMENT.md`, `AI_USAGE_LOG.md`, `RESPONSIBLE_AI_AND_SECURITY_REPORT.md`, `DECISIONS.md`) | Sec 6–9 | Team | All | `PARTIAL` | Initialized & synced through Phase 1; fairness experiments & ZAP attachments finalized in Phases 9–10 |
+| `FEAT-1009` | Living Course Deliverables (`TEST_CASE_DOCUMENT.md`, `AI_USAGE_LOG.md`, `RESPONSIBLE_AI_AND_SECURITY_REPORT.md`, `DECISIONS.md`) | Sec 6–9 | Team | All | `PARTIAL` | Initialized & synced through Phase 3 + pre-Phase-4 hardening (`ADR-001`–`ADR-026`, 6 real AI case studies); 2-tool comparison, prompt evolution, fairness experiments & ZAP attachments in Phases 5–10 |

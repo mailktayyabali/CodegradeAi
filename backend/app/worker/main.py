@@ -93,6 +93,15 @@ def _run_judge_task(submission_id: uuid.UUID, sem: threading.BoundedSemaphore) -
         sem.release()
 
 
+def _run_email_sweep_task(sem: threading.BoundedSemaphore) -> None:
+    try:
+        sweep_pending_emails()
+    except Exception as exc:
+        logger.error("Email DB sweep failed: %s", exc)
+    finally:
+        sem.release()
+
+
 def _dispatch_due_judge_jobs(
     executor: ThreadPoolExecutor,
     sem: threading.BoundedSemaphore,
@@ -113,65 +122,89 @@ def _dispatch_due_judge_jobs(
     return dispatched
 
 
+def _run_email_task(email_id: uuid.UUID, sem: threading.BoundedSemaphore) -> None:
+    try:
+        with SessionLocal() as db:
+            process_email_job(db, email_id)
+    except Exception as exc:
+        logger.error("Email task failed for %s: %s", email_id, exc)
+    finally:
+        sem.release()
+
+
+def _submit_email_task(
+    executor: ThreadPoolExecutor,
+    sem: threading.BoundedSemaphore,
+    raw_id: object,
+) -> None:
+    try:
+        email_id = uuid.UUID(str(raw_id))
+    except ValueError:
+        logger.warning("Ignoring malformed email job ID in Redis: %r", raw_id)
+        return
+    if not sem.acquire(blocking=False):
+        logger.warning("Email pool busy; leaving email %s for DB sweep", email_id)
+        return
+    try:
+        executor.submit(_run_email_task, email_id, sem)
+    except Exception:
+        sem.release()
+        raise
+
+
 def run_worker_loop() -> None:
-    """Main worker loop: heartbeats, concurrent judge pool, email queue, sweeps, and reaper."""
+    """Main worker loop: heartbeats, concurrent judge & email pools, sweeps, and reaper."""
     configure_logging()
     settings = get_settings()
     hostname = socket.gethostname()
     heartbeat_key = f"worker:heartbeat:{hostname}"
     max_workers = max(1, settings.worker_concurrency)
-    sem = threading.BoundedSemaphore(max_workers)
+    judge_sem = threading.BoundedSemaphore(max_workers)
+    email_workers = 2
+    email_sem = threading.BoundedSemaphore(email_workers)
     last_sweep = 0.0
     last_reap = 0.0
-    logger.info("Worker started on host %s (concurrency=%s)", hostname, max_workers)
+    logger.info(
+        "Worker started on host %s (judge_concurrency=%s, email_concurrency=%s)",
+        hostname,
+        max_workers,
+        email_workers,
+    )
 
-    with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="judge-worker") as executor:
+    with (
+        ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="judge-worker") as judge_pool,
+        ThreadPoolExecutor(max_workers=email_workers, thread_name_prefix="email-worker") as email_pool,
+    ):
         while True:
             redis_client = get_redis_client()
             if redis_client is not None:
                 try:
                     redis_client.set(heartbeat_key, utcnow().isoformat(), ex=30)
-                    has_judge_slot = sem.acquire(blocking=False)
+                    has_judge_slot = judge_sem.acquire(blocking=False)
                     if has_judge_slot:
                         item = redis_client.blpop([JUDGE_QUEUE_KEY, EMAIL_QUEUE_KEY], timeout=3)
                         if item is None:
-                            sem.release()
+                            judge_sem.release()
                         else:
                             queue_name, raw_id = item
                             if str(queue_name) == JUDGE_QUEUE_KEY:
                                 try:
                                     submission_id = uuid.UUID(str(raw_id))
                                 except ValueError:
-                                    sem.release()
+                                    judge_sem.release()
                                     logger.warning(
                                         "Ignoring malformed judge job ID in Redis: %r", raw_id
                                     )
                                 else:
-                                    executor.submit(_run_judge_task, submission_id, sem)
+                                    judge_pool.submit(_run_judge_task, submission_id, judge_sem)
                             else:
-                                sem.release()
-                                try:
-                                    email_id = uuid.UUID(str(raw_id))
-                                except ValueError:
-                                    logger.warning(
-                                        "Ignoring malformed email job ID in Redis: %r", raw_id
-                                    )
-                                else:
-                                    with SessionLocal() as db:
-                                        process_email_job(db, email_id)
+                                judge_sem.release()
+                                _submit_email_task(email_pool, email_sem, raw_id)
                     else:
                         item = redis_client.blpop(EMAIL_QUEUE_KEY, timeout=1)
                         if item is not None:
                             _, raw_id = item
-                            try:
-                                email_id = uuid.UUID(str(raw_id))
-                            except ValueError:
-                                logger.warning(
-                                    "Ignoring malformed email job ID in Redis: %r", raw_id
-                                )
-                            else:
-                                with SessionLocal() as db:
-                                    process_email_job(db, email_id)
+                            _submit_email_task(email_pool, email_sem, raw_id)
                 except Exception as exc:
                     logger.warning("Worker Redis loop warning: %s", exc)
                     time.sleep(2)
@@ -180,12 +213,14 @@ def run_worker_loop() -> None:
 
             now_mono = time.monotonic()
             if now_mono - last_sweep >= 10.0:
+                if email_sem.acquire(blocking=False):
+                    try:
+                        email_pool.submit(_run_email_sweep_task, email_sem)
+                    except Exception:
+                        email_sem.release()
+                        logger.error("Failed submitting email DB sweep")
                 try:
-                    sweep_pending_emails()
-                except Exception as exc:
-                    logger.error("Email DB sweep failed: %s", exc)
-                try:
-                    _dispatch_due_judge_jobs(executor, sem, max_workers)
+                    _dispatch_due_judge_jobs(judge_pool, judge_sem, max_workers)
                 except Exception as exc:
                     logger.error("Judge DB sweep failed: %s", exc)
                 last_sweep = now_mono

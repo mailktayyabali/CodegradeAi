@@ -208,7 +208,19 @@
 
 ---
 
-### Entry #013 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #013 — Pre-Phase-4 Workflow Gap Analysis & Edge/Worker Hardening
+- **Date:** `2026-12-29`
+- **Team Member:** `Team + AI Assistant`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Execute pre-Phase-4 security and scalability hardening identified by the whole-project workflow gap analysis`
+- **Output Summary:** Cached singleton Redis `ConnectionPool` in `backend/app/db/session.py`, isolated email dispatch/sweeps onto a dedicated 2-thread `ThreadPoolExecutor` in `backend/app/worker/main.py`, replaced blocking `redis_client.keys()` with `scan_iter()` in `backend/app/api/admin/system.py`, hardened Next.js proxy (`frontend/src/app/api/[...path]/route.ts`: security header forwarding, `TRUST_PROXY_HEADERS` gate for `X-Forwarded-For`, traversal guard, `12 MB` streaming body cap), added HTML security headers in `frontend/next.config.ts`, fixed `I001` import sort in `backend/alembic/env.py`, added `test_pre_phase4_hardening.py`, and recorded `ADR-025` & `ADR-026`.
+- **What Was Wrong, Insecure, or Hallucinated:** Caught during code audit before Phase 4: Next.js proxy dropped FastAPI security headers and blindly forwarded spoofable `X-Forwarded-For`; `get_redis_client()` created a fresh connection pool per call; synchronous SMTP ran on the judge dispatcher thread.
+- **How We Detected It:** Direct line-by-line inspection of `route.ts`, `next.config.ts`, `db/session.py`, `worker/main.py`, and `admin/system.py`.
+- **What We Changed:** Implemented all fixes above, kept `backend` `pytest` + `ruff` green, and documented `TRUST_PROXY_HEADERS=false` in `.env.example` and `docker-compose.yml` (frontend `npm run lint` pending Docker/Node host availability).
+
+---
+
+### Entry #014 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`

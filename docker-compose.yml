@@ -234,6 +234,7 @@ services:
       - "3000:3000"
     environment:
       INTERNAL_API_URL: ${INTERNAL_API_URL:-http://backend:8000}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       NODE_ENV: production
     depends_on:
       backend:
