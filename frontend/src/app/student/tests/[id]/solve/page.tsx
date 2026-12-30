@@ -10,6 +10,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import type {
   IntegrityEventType,
   RunCodeResponse,
+  StudentHintResponse,
   StudentProblemInTest,
   StudentSubmission,
   StudentTestDetail,
@@ -39,6 +40,8 @@ export default function StudentSolvePage() {
   const [runResult, setRunResult] = useState<RunCodeResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [hint, setHint] = useState<StudentHintResponse | null>(null);
   const [activeSubmission, setActiveSubmission] = useState<StudentSubmission | null>(null);
   const [history, setHistory] = useState<StudentSubmission[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +174,7 @@ export default function StudentSolvePage() {
     if (!selectedProblemId) return;
     let active = true;
     setRunResult(null);
+    setHint(null);
     setActiveSubmission(null);
     setHistory([]);
     void (async () => {
@@ -419,6 +423,42 @@ export default function StudentSolvePage() {
                   <MarkdownPreview content={problemData.problem.constraints_md} />
                 </div>
               )}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase text-slate-500">AI Conceptual Hint</h3>
+                  <button
+                    type="button"
+                    disabled={hintLoading || isExpired || !selectedProblemId}
+                    onClick={async () => {
+                      if (!selectedProblemId) return;
+                      setHintLoading(true);
+                      setError(null);
+                      try {
+                        const res = await apiFetch<StudentHintResponse>(
+                          `/api/student/tests/${testId}/problems/${selectedProblemId}/hint`,
+                          { method: "POST", body: { language, source_code: code } }
+                        );
+                        setHint(res);
+                      } catch (err) {
+                        setError(err instanceof ApiError ? err.message : "Could not load hint.");
+                      } finally {
+                        setHintLoading(false);
+                      }
+                    }}
+                    className="rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    {hintLoading ? "Thinking..." : "Get Logged Hint"}
+                  </button>
+                </div>
+                {hint && (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5 text-xs text-indigo-950">
+                    <p>{hint.hint_text}</p>
+                    <p className="mt-1 font-mono text-[10px] text-indigo-700">
+                      Hints used: {hint.hints_used}/{hint.max_hints} (logged for teacher review)
+                    </p>
+                  </div>
+                )}
+              </div>
               <div className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase text-slate-500">Public Examples</h3>
                 {problemData.problem.public_test_cases.map((tc, i) => (

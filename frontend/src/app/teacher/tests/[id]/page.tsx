@@ -6,6 +6,7 @@ import { RefreshCw, UserPlus } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ApiError, apiFetch } from "@/lib/api";
 import type {
+  AIEvaluation,
   IntegrityEvent,
   LiveDraft,
   StaffSubmissionSummary,
@@ -23,8 +24,42 @@ export default function TeacherTestDetailPage() {
   const [tab, setTab] = useState<"submissions" | "drafts" | "integrity">("submissions");
   const [emailsText, setEmailsText] = useState("");
   const [assignMsg, setAssignMsg] = useState<string | null>(null);
+  const [selectedAiEval, setSelectedAiEval] = useState<AIEvaluation | null>(null);
+  const [loadingAi, setLoadingAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  async function inspectAiEval(submissionId: string) {
+    setLoadingAi(true);
+    setError(null);
+    try {
+      const data = await apiFetch<AIEvaluation>(
+        `/api/tests/${testId}/submissions/${submissionId}/ai-evaluation`
+      );
+      setSelectedAiEval(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No AI evaluation available yet.");
+    } finally {
+      setLoadingAi(false);
+    }
+  }
+
+  async function retryAiEval(submissionId: string) {
+    setLoadingAi(true);
+    setError(null);
+    try {
+      const data = await apiFetch<AIEvaluation>(
+        `/api/tests/${testId}/submissions/${submissionId}/ai-retry`,
+        { method: "POST" }
+      );
+      setSelectedAiEval(data);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to retry AI evaluation.");
+    } finally {
+      setLoadingAi(false);
+    }
+  }
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -161,57 +196,182 @@ export default function TeacherTestDetailPage() {
       </div>
 
       {tab === "submissions" && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">Student</th>
-                <th className="px-4 py-2.5">Problem</th>
-                <th className="px-4 py-2.5">Lang</th>
-                <th className="px-4 py-2.5">Verdict</th>
-                <th className="px-4 py-2.5">Cases</th>
-                <th className="px-4 py-2.5">Time / Mem</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {submissions.length === 0 ? (
+        <div className="space-y-4">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                    No submissions yet.
-                  </td>
+                  <th className="px-4 py-2.5">Student</th>
+                  <th className="px-4 py-2.5">Problem</th>
+                  <th className="px-4 py-2.5">Lang</th>
+                  <th className="px-4 py-2.5">Verdict</th>
+                  <th className="px-4 py-2.5">Cases</th>
+                  <th className="px-4 py-2.5">AI Judge</th>
+                  <th className="px-4 py-2.5">Time / Mem</th>
+                  <th className="px-4 py-2.5 text-right">Inspect</th>
                 </tr>
-              ) : (
-                submissions.map((s) => (
-                  <tr key={s.id}>
-                    <td className="px-4 py-2.5">
-                      <div className="font-medium text-slate-900">{s.student_name}</div>
-                      <div className="text-[11px] text-slate-500">{s.student_email}</div>
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-700">{s.problem_title}</td>
-                    <td className="px-4 py-2.5 font-mono">{s.language}</td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge
-                        label={s.verdict || s.status}
-                        tone={
-                          s.verdict === "AC"
-                            ? "success"
-                            : s.verdict
-                            ? "danger"
-                            : "warning"
-                        }
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">
-                      {s.passed_count}/{s.total_count}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
-                      {s.peak_time_ms}ms · {s.peak_memory_kb}KB
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {submissions.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                      No submissions yet.
                     </td>
                   </tr>
-                ))
+                ) : (
+                  submissions.map((s) => (
+                    <tr key={s.id}>
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-slate-900">{s.student_name}</div>
+                        <div className="text-[11px] text-slate-500">{s.student_email}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-700">{s.problem_title}</td>
+                      <td className="px-4 py-2.5 font-mono">{s.language}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <StatusBadge
+                            label={s.verdict || s.status}
+                            tone={
+                              s.verdict === "AC"
+                                ? "success"
+                                : s.verdict
+                                ? "danger"
+                                : "warning"
+                            }
+                          />
+                          {s.flagged_for_review && (
+                            <StatusBadge label={s.flag_reason || "FLAGGED"} tone="warning" />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono">
+                        {s.passed_count}/{s.total_count}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {s.ai_status ? (
+                          <StatusBadge
+                            label={
+                              s.ai_status === "COMPLETED" && s.ai_score !== null && s.ai_score !== undefined
+                                ? `${s.ai_assessment || "DONE"} (${Math.round(s.ai_score)})`
+                                : s.ai_status
+                            }
+                            tone={
+                              s.ai_status === "COMPLETED"
+                                ? s.ai_assessment === "likely_correct"
+                                  ? "success"
+                                  : "warning"
+                                : s.ai_status === "UNAVAILABLE"
+                                ? "danger"
+                                : "neutral"
+                            }
+                          />
+                        ) : (
+                          <span className="text-[11px] text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
+                        {s.peak_time_ms}ms · {s.peak_memory_kb}KB
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void inspectAiEval(s.id)}
+                          disabled={loadingAi || !s.ai_status}
+                          className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          AI Details
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {selectedAiEval && (
+            <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-slate-900">AI Second Judge</strong>
+                  <StatusBadge label={selectedAiEval.status} tone="info" />
+                  {selectedAiEval.flagged_for_review && (
+                    <StatusBadge
+                      label={selectedAiEval.flag_reason || "REVIEW FLAGGED"}
+                      tone="warning"
+                    />
+                  )}
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {selectedAiEval.model_name || "—"} · {selectedAiEval.prompt_version} ·{" "}
+                    {selectedAiEval.latency_ms}ms · attempts={selectedAiEval.attempt_count}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void retryAiEval(selectedAiEval.submission_id)}
+                    disabled={loadingAi}
+                    className="rounded border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    Re-run AI Judge
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAiEval(null)}
+                    className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-100"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+              {selectedAiEval.error_message && (
+                <div className="rounded border border-rose-200 bg-rose-50 p-2 text-[11px] text-rose-700">
+                  {selectedAiEval.error_message}
+                </div>
               )}
-            </tbody>
-          </table>
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="rounded border border-slate-200 bg-white p-2.5">
+                  <div className="text-[11px] text-slate-500">Assessment / Score</div>
+                  <div className="font-semibold text-slate-900">
+                    {selectedAiEval.assessment || "—"} /{" "}
+                    {selectedAiEval.score !== null ? `${selectedAiEval.score}` : "—"}
+                  </div>
+                </div>
+                <div className="rounded border border-slate-200 bg-white p-2.5">
+                  <div className="text-[11px] text-slate-500">Complexity</div>
+                  <div className="font-mono text-slate-900">
+                    T: {selectedAiEval.time_complexity || "—"} · S:{" "}
+                    {selectedAiEval.space_complexity || "—"}
+                  </div>
+                </div>
+                <div className="rounded border border-slate-200 bg-white p-2.5">
+                  <div className="text-[11px] text-slate-500">Confidence</div>
+                  <div className="font-mono text-slate-900">
+                    {selectedAiEval.confidence !== null
+                      ? `${Math.round(selectedAiEval.confidence * 100)}%`
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+              <p className="rounded border border-slate-200 bg-white p-2.5 text-slate-700">
+                {selectedAiEval.reasoning || "No reasoning recorded."}
+              </p>
+              {selectedAiEval.detected_issues.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold text-slate-800">Detected Issues</div>
+                  {selectedAiEval.detected_issues.map((issue, idx) => (
+                    <div
+                      key={`${issue.category}-${idx}`}
+                      className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-[11px]"
+                    >
+                      <StatusBadge label={`${issue.severity}: ${issue.category}`} tone="warning" />
+                      <span className="text-slate-700">{issue.description}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
