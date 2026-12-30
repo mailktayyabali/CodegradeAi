@@ -6,16 +6,32 @@
 #   $3 = compile timeout in seconds (0 for interpreted languages)
 #   $4 = max JVM heap MB (used only for java)
 #
-# Stdin protocol (zero host bind mounts, zero VOLUMES on docker-socket-proxy):
+# Stdin protocol (zero host bind mounts, zero VOLUMES on docker-socket-proxy,
+# proxy/HAProxy-safe because exact byte counts avoid relying on TCP half-close EOF):
 #   Line 1: <source_byte_len>
 #   Next <source_byte_len> bytes: student source code
-#   Remaining bytes until EOF: single test case stdin
+#   Next line: <stdin_byte_len>
+#   Next <stdin_byte_len> bytes: single test case stdin
 set -eu
 
 LANG_KEY="$1"
 MARKER="$2"
 COMPILE_TIMEOUT="$3"
 JAVA_HEAP_MB="${4:-256}"
+
+read_exact_bytes() {
+    TARGET="$1"
+    BYTE_LEN="$2"
+    : > "$TARGET"
+    FULL_BLOCKS=$((BYTE_LEN / 1024))
+    REM_BYTES=$((BYTE_LEN % 1024))
+    if [ "$FULL_BLOCKS" -gt 0 ]; then
+        dd iflag=fullblock bs=1024 count="$FULL_BLOCKS" 2>/dev/null >> "$TARGET"
+    fi
+    if [ "$REM_BYTES" -gt 0 ]; then
+        dd iflag=fullblock bs=1 count="$REM_BYTES" 2>/dev/null >> "$TARGET"
+    fi
+}
 
 # POSIX read consumes only up to '\n' on pipes.
 IFS= read -r SRC_LEN
@@ -32,23 +48,19 @@ case "$LANG_KEY" in
     *)          exit 125 ;;
 esac
 
-# Exact byte-counted read using GNU coreutils dd to avoid stdio over-read.
-FULL_BLOCKS=$((SRC_LEN / 1024))
-REM_BYTES=$((SRC_LEN % 1024))
-: > "$SRC_FILE"
-if [ "$FULL_BLOCKS" -gt 0 ]; then
-    dd iflag=fullblock bs=1024 count="$FULL_BLOCKS" 2>/dev/null >> "$SRC_FILE"
-fi
-if [ "$REM_BYTES" -gt 0 ]; then
-    dd iflag=fullblock bs=1 count="$REM_BYTES" 2>/dev/null >> "$SRC_FILE"
-fi
+read_exact_bytes "$SRC_FILE" "$SRC_LEN"
 
-# Buffer remaining stdin for this single test case, bind to fd 3, and unlink.
-cat > /workspace/.cg_in
+IFS= read -r IN_LEN
+case "$IN_LEN" in
+    ''|*[!0-9]*) exit 125 ;;
+esac
+
+# Buffer exact test stdin bytes, bind to fd 3, and unlink immediately.
+read_exact_bytes /workspace/.cg_in "$IN_LEN"
 exec 3< /workspace/.cg_in
 rm -f /workspace/.cg_in
 
-# Compile step (if applicable) with dedicated deadline before marker emission.
+# Compile step (if applicable) with dedicated deadline and fd 3 closed.
 case "$LANG_KEY" in
     c)
         timeout -k 2 "$COMPILE_TIMEOUT" gcc -O2 -std=c11 -pipe "$SRC_FILE" -o /workspace/a.out -lm 3<&-

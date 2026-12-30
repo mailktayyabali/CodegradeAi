@@ -218,7 +218,8 @@ def run_single_case(
 
         raw_sock = getattr(sock, "_sock", sock)
         raw_sock.sendall(payload)
-        raw_sock.shutdown(1)
+        # Do NOT call shutdown(1): HAProxy (docker-socket-proxy) drops upgraded stream responses
+        # on half-close. run.sh reads exact length-prefixed byte counts for both source and stdin.
 
         raw_stream = _read_multiplexed_stream(
             sock,

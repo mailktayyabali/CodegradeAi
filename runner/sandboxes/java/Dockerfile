@@ -1,7 +1,6 @@
 FROM eclipse-temurin:21-jdk-jammy
 
-ENV HOME=/workspace \
-    JAVA_TOOL_OPTIONS=""
+ENV HOME=/workspace
 
 RUN groupadd --gid 10001 sandbox \
     && useradd --uid 10001 --gid sandbox --home-dir /workspace --shell /usr/sbin/nologin --no-create-home sandbox \

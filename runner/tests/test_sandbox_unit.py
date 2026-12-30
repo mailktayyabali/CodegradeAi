@@ -103,7 +103,9 @@ def test_build_container_kwargs_enforces_sandbox_controls() -> None:
     assert kwargs["network_mode"] == "none"
     assert kwargs["user"] == "10001:10001"
     assert kwargs["read_only"] is True
-    assert kwargs["tmpfs"] == {"/workspace": "rw,nosuid,nodev,size=32m"}
+    assert kwargs["tmpfs"] == {
+        "/workspace": "rw,exec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700"
+    }
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]
     assert kwargs["pids_limit"] == 32
@@ -130,8 +132,12 @@ def test_stdin_payload_framing_handles_utf8() -> None:
     src_len = int(payload[:first_nl].decode("ascii"))
     src_bytes = src.encode("utf-8")
     assert src_len == len(src_bytes)
+    after_src = payload[first_nl + 1 + src_len :]
     assert payload[first_nl + 1 : first_nl + 1 + src_len] == src_bytes
-    assert payload[first_nl + 1 + src_len :] == b"1 2\n"
+    second_nl = after_src.index(b"\n")
+    in_len = int(after_src[:second_nl].decode("ascii"))
+    assert in_len == len(inp.encode("utf-8"))
+    assert after_src[second_nl + 1 : second_nl + 1 + in_len] == b"1 2\n"
 
 
 def test_parse_stream_with_marker_splits_and_caps_output() -> None:

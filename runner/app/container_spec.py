@@ -9,17 +9,21 @@ logger = logging.getLogger(__name__)
 
 SANDBOX_LABEL = "codegrade.sandbox"
 SANDBOX_UID_GID = "10001:10001"
-TMPFS_SPEC = {"/workspace": "rw,nosuid,nodev,size=32m"}
+TMPFS_SPEC = {"/workspace": "rw,exec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700"}
 NANO_CPUS = 1_000_000_000
 STARTUP_GRACE_SECONDS = 3.0
 
 
 def build_stdin_payload(source_code: str, case_stdin: str) -> bytes:
-    """Frame source code length, source bytes, and single test stdin for run.sh."""
+    """Frame length-prefixed source bytes and test stdin bytes for run.sh (proxy-safe)."""
     src_bytes = source_code.encode("utf-8")
     in_bytes = case_stdin.encode("utf-8")
-    header = f"{len(src_bytes)}\n".encode("ascii")
-    return header + src_bytes + in_bytes
+    return (
+        f"{len(src_bytes)}\n".encode("ascii")
+        + src_bytes
+        + f"{len(in_bytes)}\n".encode("ascii")
+        + in_bytes
+    )
 
 
 def build_container_kwargs(
