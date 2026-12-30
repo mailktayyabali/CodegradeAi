@@ -61,6 +61,8 @@ class Submission(Base):
 
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     max_retries: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    flagged_for_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    flag_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -73,6 +75,11 @@ class Submission(Base):
         back_populates="submission",
         cascade="all, delete-orphan",
         order_by="SubmissionCaseResult.ordinal",
+    )
+    ai_evaluation: Mapped["AIEvaluation | None"] = relationship(  # type: ignore[name-defined]  # noqa: F821
+        back_populates="submission",
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
 

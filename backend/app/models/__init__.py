@@ -1,7 +1,12 @@
+from app.models.ai import AIEvaluation, AIHintLog
 from app.models.audit import AuditLog
 from app.models.email_log import EmailLog
 from app.models.enums import (
     AggregationMode,
+    AIAssessment,
+    AIIssueCategory,
+    AIIssueSeverity,
+    AIJudgeStatus,
     AuthTokenType,
     ComparisonMode,
     EmailStatus,
@@ -11,6 +16,7 @@ from app.models.enums import (
     ProblemStatus,
     ScoringMode,
     SubmissionStatus,
+    TestCaseProposalCategory,
     UserRole,
     Verdict,
 )
@@ -21,6 +27,12 @@ from app.models.test import CodeDraft, IntegrityEvent, Test, TestEnrollment, Tes
 from app.models.user import AuthToken, User, UserSession
 
 __all__ = [
+    "AIAssessment",
+    "AIEvaluation",
+    "AIHintLog",
+    "AIIssueCategory",
+    "AIIssueSeverity",
+    "AIJudgeStatus",
     "AggregationMode",
     "AuditLog",
     "AuthToken",
@@ -44,6 +56,7 @@ __all__ = [
     "SubmissionStatus",
     "Test",
     "TestCase",
+    "TestCaseProposalCategory",
     "TestEnrollment",
     "TestProblem",
     "User",

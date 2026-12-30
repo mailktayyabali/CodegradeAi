@@ -49,6 +49,14 @@ class Settings(BaseSettings):
     admin_email: str = "admin@codegrade.dev"
     admin_password: str = ""
 
+    llm_provider: str = "mock"
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_base_url: str = ""
+    llm_timeout_seconds: float = 15.0
+    llm_max_retries: int = 2
+    ai_hint_max_per_problem: int = 2
+
     cors_origins: str = "http://localhost:3000"
 
     @model_validator(mode="after")

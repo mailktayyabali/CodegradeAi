@@ -166,6 +166,10 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-15}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      AI_HINT_MAX_PER_PROBLEM: ${AI_HINT_MAX_PER_PROBLEM:-2}
     depends_on:
       postgres:
         condition: service_healthy
@@ -213,6 +217,10 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-15}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      AI_HINT_MAX_PER_PROBLEM: ${AI_HINT_MAX_PER_PROBLEM:-2}
     depends_on:
       postgres:
         condition: service_healthy
