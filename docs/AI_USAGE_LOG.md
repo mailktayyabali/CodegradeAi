@@ -261,7 +261,19 @@
 
 ---
 
-### Entry #017 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #017 — Phase 5: AI Second Judge, AI Test Case Assistant & Prompt Hardening
+- **Date:** `2026-12-30`
+- **Team Member:** `Team + AI Assistant`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Implement Phase 5 end-to-end: versioned CLEAR prompts, migration 0005 (ai_evaluations, ai_hint_logs, review flags), httpx LLM adapter (mock/openai/openai_compatible/gemini), strict AIJudgeOutput & TestCaseAssistantOutput schemas, prompt-injection nonce isolation, reference-verified AI Test Case Assistant, isolated ai_pool worker queue, Teacher/Student UI controls, and mocked AI test suites`
+- **Output Summary:** Added `backend/prompts/{ai_judge,testcase_assistant,student_hint}/v1.md`, `0005_phase5_ai_judge.py`, `backend/app/models/ai.py`, `backend/app/schemas/ai.py`, `backend/app/services/{llm_client,ai_judge_service,ai_testcase_assistant}.py`, `backend/app/api/problems/ai_assistant.py`, staff AI evaluation/retry endpoints, rate-limited student conceptual hint endpoint, `AITestCaseAssistantPanel.tsx`, AI inspection drawer in Teacher test detail UI, AI Hint button in Student Solve IDE, and 8 mocked AI unit/API tests (`test_ai_judge.py`, `test_ai_testcase_assistant.py`).
+- **What Was Wrong, Insecure, or Hallucinated:** Caught 3 bugs during self-review before finishing: (1) `AITestCaseAssistantPanel.tsx` initially called `JSON.stringify(...)` when passing `body` to `apiFetch`, which double-encodes because `apiFetch` stringifies `options.body` internally; (2) `solve/page.tsx` did not reset `hint` state when switching problems; (3) `ruff` flagged unsorted `AggregationMode` import and unexported `TestCaseProposalCategory` in `app/models/__init__.py`.
+- **How We Detected It:** Direct inspection against `frontend/src/lib/api.ts`, `Select-String` check on `solve/page.tsx`, and `ruff check app tests`.
+- **What We Changed:** Fixed all 3 issues, verified `alembic upgrade/downgrade/upgrade` on `0005_phase5_ai_judge`, verified `ruff` clean, and recorded `ADR-031`.
+
+---
+
+### Entry #018 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`

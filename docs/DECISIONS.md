@@ -42,6 +42,7 @@
 | [ADR-028](#adr-028-separate-non-persisted-public-run-vs-queued-submit--monaco-wrapper) | Separate Non-Persisted Public `Run` vs Queued `Submit` & Dynamic Monaco Wrapper | 4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-029](#adr-029-phase-4-concurrency-hardening-run-semaphore-and-solve-ide-draft-safety) | Phase 4 Concurrency Hardening, `Run` Semaphore & Solve IDE Draft Safety | 4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-030](#adr-030-live-sandbox-tmpfs-haproxy-stream-framing--post-commit-redis-outbox) | Live Sandbox `tmpfs`, HAProxy Stream Framing & Post-Commit Redis Outbox | 2, 4 | `ACCEPTED` | 2026-12-30 |
+| [ADR-031](#adr-031-phase-5-ai-second-judge-prompt-isolation-and-reference-verified-test-assistant) | Phase 5 AI Second Judge, Prompt Isolation & Reference-Verified Test Assistant | 5 | `ACCEPTED` | 2026-12-30 |
 
 ---
 
@@ -552,6 +553,30 @@
   5. *Using SQLAlchemy `after_soft_rollback` instead of `after_rollback`:* **Not taken** because `after_soft_rollback` also fires on nested savepoint rollbacks, which would erroneously drop unrelated outer-transaction pushes; `after_rollback` correctly targets root transaction rollbacks (and callers always invoke `schedule_redis_lpush` after `db.flush()`).
 - **Trade-offs / Risks:** `schedule_redis_lpush` requires an active SQLAlchemy transaction (documented in docstring; callers call `db.flush()` first). If Redis is briefly unreachable at `after_commit`, the failure is logged and existing DB sweep loops recover the job.
 - **Files Affected:** [runner/app/container_spec.py](file:///d:/CodegradeAi/runner/app/container_spec.py), [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/sandboxes/run.sh](file:///d:/CodegradeAi/runner/sandboxes/run.sh), [runner/sandboxes/java/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/java/Dockerfile), [runner/tests/test_sandbox_unit.py](file:///d:/CodegradeAi/runner/tests/test_sandbox_unit.py), [backend/app/db/session.py](file:///d:/CodegradeAi/backend/app/db/session.py), [backend/app/services/email_service.py](file:///d:/CodegradeAi/backend/app/services/email_service.py), [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/tests/test_pre_phase4_hardening.py](file:///d:/CodegradeAi/backend/tests/test_pre_phase4_hardening.py), [frontend/package-lock.json](file:///d:/CodegradeAi/frontend/package-lock.json).
+
+---
+
+### ADR-031: Phase 5 AI Second Judge, Prompt Isolation & Reference-Verified Test Assistant
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-30
+- **Phase:** Phase 5
+- **Decided By:** Senior Engineering Security & AI Architecture
+- **Context:** Phase 5 requires an LLM-based AI Second Judge, an AI Test Case Assistant, and optional rate-limited student hints — with versioned CLEAR prompts, strict JSON schema validation, zero PII / zero hidden test leakage, prompt-injection defense, bounded retries with `UNAVAILABLE` fallback, and isolated background execution that never blocks deterministic judging.
+- **Step / Action Taken:**
+  1. Added versioned CLEAR prompt templates under `backend/prompts/{ai_judge,testcase_assistant,student_hint}/v1.md` (inside the `./backend` Docker build context so both `backend` and `worker` bundle them without extra volume mounts).
+  2. Added `AIEvaluation` and `AIHintLog` tables + `submissions.flagged_for_review` / `flag_reason` in migration `0005_phase5_ai_judge.py`.
+  3. Built `llm_client.py` supporting `mock`, `openai`, `openai_compatible`, and `gemini` via `httpx` (zero extra heavy SDKs), defaulting to deterministic `mock` so tests/offline demos make zero live API calls.
+  4. Built `ai_judge_service.py` with strict `AIJudgeOutput` (`extra="forbid"`), minimized PII-free / hidden-test-free payload, randomized XML nonce wrapper (`<untrusted_student_code nonce="...">`) escaping closing-tag breakouts, bounded retries, `UNAVAILABLE` fallback (preserving deterministic verdict + flagging review), `ai_enabled` kill-switch (`SKIPPED`), and Exec-vs-AI disagreement flagging.
+  5. Built `ai_testcase_assistant.py` where the LLM proposes `stdin_input` **only** and authoritative `expected_output` is computed strictly by running the teacher's verified reference solution in the isolated sandbox (`call_runner`).
+  6. Wired `AI_QUEUE_KEY` onto an isolated 2-thread `ai_pool` in `worker/main.py` using post-commit `schedule_redis_lpush`, plus Teacher/Student UI controls (`AITestCaseAssistantPanel`, AI evaluation inspection/retry in `/teacher/tests/[id]`, and logged 2-hint-max drawer in `/student/tests/[id]/solve`).
+- **Reason Behind the Decision (Why Taken):** Keeps untrusted student code isolated from prompt instructions, prevents hallucinated expected test outputs, protects student PII and hidden tests from leaving the server, guarantees deterministic grading resilience during LLM outages, and isolates slow HTTP LLM calls from judge and email worker threads.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Adding heavy `openai` / `google-genai` / `langchain` SDK dependencies:* **Not taken** because `httpx` is already installed and handles OpenAI-compatible + Gemini REST JSON endpoints cleanly with smaller Docker images and zero SDK churn.
+  2. *Trusting LLM-generated `expected_output` values for test cases:* **Not taken** because LLMs frequently hallucinate arithmetic or edge outputs; executing the verified reference solution guarantees exact outputs.
+  3. *Running AI evaluation synchronously inside `judge_pool`:* **Not taken** because slow LLM timeouts (`15s × 3`) would block deterministic sandbox judging and degrade exam latency.
+  4. *Storing prompts outside `backend/` build context:* **Not taken** because `docker-compose.yml` builds `backend` and `worker` from `./backend`.
+- **Trade-offs / Risks:** `mock` provider uses regex/heuristic checks for offline/CI verification; production deployments configure `LLM_PROVIDER` (`openai`, `openai_compatible`, or `gemini`) + `LLM_API_KEY`. Prompt evolution (`v1 -> v2 -> v3`) benchmarked against a live LLM belongs in the Responsible AI study (Phase 10).
+- **Files Affected:** [backend/prompts/](file:///d:/CodegradeAi/backend/prompts/ai_judge/v1.md), [backend/alembic/versions/0005_phase5_ai_judge.py](file:///d:/CodegradeAi/backend/alembic/versions/0005_phase5_ai_judge.py), [backend/app/models/ai.py](file:///d:/CodegradeAi/backend/app/models/ai.py), [backend/app/schemas/ai.py](file:///d:/CodegradeAi/backend/app/schemas/ai.py), [backend/app/services/llm_client.py](file:///d:/CodegradeAi/backend/app/services/llm_client.py), [backend/app/services/ai_judge_service.py](file:///d:/CodegradeAi/backend/app/services/ai_judge_service.py), [backend/app/services/ai_testcase_assistant.py](file:///d:/CodegradeAi/backend/app/services/ai_testcase_assistant.py), [backend/app/api/problems/ai_assistant.py](file:///d:/CodegradeAi/backend/app/api/problems/ai_assistant.py), [backend/app/api/tests/staff_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/staff_routes.py), [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py), [frontend/src/components/teacher/problem-editor/AITestCaseAssistantPanel.tsx](file:///d:/CodegradeAi/frontend/src/components/teacher/problem-editor/AITestCaseAssistantPanel.tsx), [frontend/src/app/teacher/tests/[id]/page.tsx](file:///d:/CodegradeAi/frontend/src/app/teacher/tests/[id]/page.tsx), [frontend/src/app/student/tests/[id]/solve/page.tsx](file:///d:/CodegradeAi/frontend/src/app/student/tests/[id]/solve/page.tsx).
 
 ---
 
