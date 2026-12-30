@@ -158,11 +158,43 @@ def test_problem_lifecycle_reference_gate_and_hidden_isolation(
         == 403
     )
 
-    # 3. Student RBAC & Hidden Test Case Zero-Leak Assertion
+    # 3. Student RBAC, Enrollment Gate & Hidden Test Case Zero-Leak Assertion
     login_and_get_csrf(client, email="student1@example.com")
     assert client.get("/api/problems").status_code == 403
     assert client.get(f"/api/problems/{problem_id}").status_code == 403
+    # Unenrolled student cannot peek at a published problem before/without an opened test
+    assert client.get(f"/api/student/problems/{problem_id}").status_code == 403
 
+    # Enroll student in an opened test containing this problem
+    t_csrf = login_and_get_csrf(client, email="teacher1@example.com")
+    t_headers = {"X-CSRF-Token": t_csrf}
+    from datetime import timedelta
+
+    from app.db.base import utcnow
+
+    now = utcnow()
+    test_resp = client.post(
+        "/api/tests",
+        headers=t_headers,
+        json={
+            "title": "Gate Test",
+            "opens_at": (now - timedelta(minutes=5)).isoformat(),
+            "closes_at": (now + timedelta(hours=1)).isoformat(),
+            "duration_minutes": 30,
+            "allowed_languages": ["python"],
+            "problems": [{"problem_id": problem_id, "display_order": 0}],
+        },
+    )
+    assert test_resp.status_code == 201, test_resp.text
+    test_id = test_resp.json()["id"]
+    assign_resp = client.post(
+        f"/api/tests/{test_id}/assign",
+        headers=t_headers,
+        json={"student_emails": ["student1@example.com"]},
+    )
+    assert assign_resp.status_code == 200
+
+    login_and_get_csrf(client, email="student1@example.com")
     stud_resp = client.get(f"/api/student/problems/{problem_id}")
     assert stud_resp.status_code == 200
     stud_data = stud_resp.json()
