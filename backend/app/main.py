@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import admin, auth, health, problems
+from app.api import admin, auth, health, problems, tests
 from app.core.config import get_settings
 from app.core.logging import configure_logging, request_id_ctx
 
@@ -57,3 +57,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(problems.router)
+app.include_router(tests.router)

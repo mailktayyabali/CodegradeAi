@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_client_ip, require_csrf, require_roles
+from app.api.deps import get_client_ip, get_current_user, require_csrf, require_roles
 from app.api.problems.helpers import (
     fetch_case_counts_by_problem,
     load_problem_or_404,
@@ -35,6 +35,7 @@ from app.services.problem_service import (
     validate_problem_limits,
 )
 from app.services.settings_service import get_or_create_platform_settings
+from app.services.test_service import ensure_student_can_access_problem
 
 router = APIRouter()
 
@@ -280,9 +281,10 @@ def archive_problem(
 )
 def get_problem_student(
     problem_id: uuid.UUID,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StudentProblemDetailOut:
-    """Strictly isolated student endpoint: PUBLISHED problems only, PUBLIC test cases only."""
+    """Strictly isolated student endpoint: PUBLISHED problems in enrolled opened tests only."""
     problem = (
         db.query(Problem)
         .options(selectinload(Problem.starter_codes))
@@ -291,6 +293,11 @@ def get_problem_student(
     )
     if problem is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found.")
+    if not ensure_student_can_access_problem(db, user.id, problem.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be enrolled in an opened test containing this problem.",
+        )
 
     public_cases = get_public_test_cases(db, problem.id)
     return StudentProblemDetailOut(

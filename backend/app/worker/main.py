@@ -22,6 +22,7 @@ from app.services.judge_worker import (
     reap_stuck_jobs,
     sweep_pending_submissions,
 )
+from app.services.test_service import auto_submit_expired_enrollments
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,13 @@ def run_worker_loop() -> None:
                             logger.warning("Reaped %s stuck RUNNING judge job(s)", recovered)
                 except Exception as exc:
                     logger.error("Stuck-job reaper failed: %s", exc)
+                try:
+                    with SessionLocal() as db:
+                        auto_submitted = auto_submit_expired_enrollments(db, redis_client)
+                        if auto_submitted:
+                            logger.info("Auto-submitted %s expired test enrollment(s)", auto_submitted)
+                except Exception as exc:
+                    logger.error("Auto-submit sweep failed: %s", exc)
                 last_reap = now_mono
 
 
