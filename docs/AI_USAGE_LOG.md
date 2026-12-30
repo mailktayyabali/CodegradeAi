@@ -244,7 +244,24 @@
 
 ---
 
-### Entry #016 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #016 — Live Docker Compose Bring-Up, Sandbox Matrix & Outbox Race Fix
+- **Date:** `2026-12-30`
+- **Team Member:** `Team + AI Assistant`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Bring up the full Docker Compose stack, execute the live Phase 2 sandbox matrix and end-to-end Phase 1–4 integration test, and fix every runtime bug found`
+- **Output Summary:** Synced `frontend/package-lock.json` via `node:22-alpine`, built and started all runtime services + 4 `sandbox-*` images, ran Alembic `0001 -> 0004` and `--essentials` seed on live PostgreSQL 16, verified zero Docker socket on `backend`/`worker`, executed 14 live sandbox probes (Python, C++, C, JS, Java + TLE/MLE/OLE/fork/net/ro/compile-FD), executed live end-to-end API/worker/Mailpit/security-header integration test across `http://localhost:3000` and `http://localhost:8025`, fixed 3 sandbox bugs + Java stderr noise + outbox pre-commit Redis push race, and documented `ADR-030`.
+- **What Was Wrong, Insecure, or Hallucinated:**
+  1. `TMPFS_SPEC` lacked `uid=10001,gid=10001,mode=0700` and explicit `exec` (Docker defaults `tmpfs` to `noexec`).
+  2. `raw_sock.shutdown(1)` caused `docker-socket-proxy` (HAProxy) to drop upgraded attach stream responses while `run.sh` waited for EOF on `stdin`.
+  3. Empty `JAVA_TOOL_OPTIONS=""` caused spurious `Picked up JAVA_TOOL_OPTIONS:` stderr noise on Java runs.
+  4. `enqueue_email` / `enqueue_submission` pushed job IDs to Redis after `db.flush()` before `db.commit()`, causing `EmailLog <uuid> not found` race logs in the worker.
+  5. Initial unit test `test_schedule_redis_lpush_waits_for_commit_and_drops_on_rollback` failed because `db_session.rollback()` with no active SQLAlchemy transaction does not fire `after_rollback`.
+- **How We Detected It:** Live Docker execution against `docker-socket-proxy`, inspecting `docker compose logs worker`, and running `pytest`.
+- **What We Changed:** Updated `runner/app/container_spec.py`, `runner/app/sandbox.py`, `runner/sandboxes/run.sh`, `runner/sandboxes/java/Dockerfile`, `runner/tests/test_sandbox_unit.py`, `backend/app/db/session.py`, `backend/app/services/email_service.py`, `backend/app/services/judge_worker.py`, `backend/tests/test_pre_phase4_hardening.py`, and `frontend/package-lock.json`. *(Automated Chrome clicking could not run because `chrome_devtools` MCP is not connected in this session.)*
+
+---
+
+### Entry #017 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -338,14 +355,23 @@
 - **How We Detected It:** Pre-commit security and SQLAlchemy lifecycle review.
 - **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-016`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-018`).
 
-### Case Study #5 — `[e.g., Hallucinated Library Flag / Broken Zombie Process Cleanup]`
-- **Date & Phase:** `...`
-- **AI Tool Used:** `...`
-- **Prompt Given:** `...`
-- **Flawed AI Output:** `...`
-- **Vulnerability / Bug Analysis:** `...`
-- **How We Detected It:** `...`
-- **Verified Fix:** `...`
+### Case Study #5 — Live Docker Sandbox Failures (`tmpfs` Permissions/`noexec`, HAProxy `shutdown(1)` Drop) & Pre-Commit Outbox Race
+- **Date & Phase:** `Phase 2 / 4 Live Bring-up (2026-12-30)`
+- **AI Tool Used:** Google Antigravity
+- **Prompt Given:** Run the full Docker Compose project and test everything end-to-end against live containers.
+- **Flawed AI Output:**
+  ```python
+  # 1. runner/app/container_spec.py — omitted uid/gid/mode and explicit exec
+  TMPFS_SPEC = {"/workspace": "rw,nosuid,nodev,size=32m"}
+  # 2. runner/app/sandbox.py — TCP half-close broke HAProxy upgraded streams
+  raw_sock.shutdown(1)
+  # 3. backend/app/services/email_service.py & judge_worker.py — pushed before commit
+  db.flush()
+  redis_client.lpush(EMAIL_QUEUE_KEY, str(log_row.id))
+  ```
+- **Vulnerability / Bug Analysis:** All three defects passed mocked unit tests (`9/9` runner, `44/44` backend) but broke immediately on real Docker: non-root UID `10001` could not write to `/workspace`, C/C++ binaries could not execute under Docker's default `tmpfs` `noexec`, HAProxy dropped upgraded attach output on `shutdown(1)` causing hangs, and the worker raced ahead of PostgreSQL `COMMIT` producing `EmailLog <uuid> not found`.
+- **How We Detected It:** Running the real 5-language + malicious sandbox matrix through `backend -> runner -> docker-socket-proxy` and inspecting `docker compose logs worker`.
+- **Verified Fix:** Set `TMPFS_SPEC` to `rw,exec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700`, switched `run.sh` + `container_spec.py` to double length-prefixed framing (`<src_len>\n<src><in_len>\n<in>`) without `raw_sock.shutdown(1)`, removed empty `JAVA_TOOL_OPTIONS=""`, and added `schedule_redis_lpush()` (`after_commit` / `after_rollback`) in `backend/app/db/session.py` (`ADR-030`).
 
 ---
 

@@ -41,6 +41,7 @@
 | [ADR-027](#adr-027-server-authoritative-exam-window-enrollment-gate--in-flight-lock) | Server-Authoritative Exam Window, Enrollment Gate & In-Flight Submission Lock | 4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-028](#adr-028-separate-non-persisted-public-run-vs-queued-submit--monaco-wrapper) | Separate Non-Persisted Public `Run` vs Queued `Submit` & Dynamic Monaco Wrapper | 4 | `ACCEPTED` | 2026-12-29 |
 | [ADR-029](#adr-029-phase-4-concurrency-hardening-run-semaphore-and-solve-ide-draft-safety) | Phase 4 Concurrency Hardening, `Run` Semaphore & Solve IDE Draft Safety | 4 | `ACCEPTED` | 2026-12-29 |
+| [ADR-030](#adr-030-live-sandbox-tmpfs-haproxy-stream-framing--post-commit-redis-outbox) | Live Sandbox `tmpfs`, HAProxy Stream Framing & Post-Commit Redis Outbox | 2, 4 | `ACCEPTED` | 2026-12-30 |
 
 ---
 
@@ -527,6 +528,30 @@
   2. *Hand-editing `frontend/package-lock.json` for `@monaco-editor/react`:* **Not taken** because hand-edited lockfiles are fragile and insecure; `npm install` must regenerate `package-lock.json` inside Node/Docker before the next `npm ci` build.
 - **Trade-offs / Risks:** `frontend/package-lock.json` still requires regeneration in a Node/Docker environment before `frontend/Dockerfile`'s `npm ci` will succeed; Monaco self-hosting (replacing default jsDelivr CDN) remains a follow-up for offline demos.
 - **Files Affected:** [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/services/runner_client.py](file:///d:/CodegradeAi/backend/app/services/runner_client.py), [backend/app/models/problem.py](file:///d:/CodegradeAi/backend/app/models/problem.py), [backend/app/models/test.py](file:///d:/CodegradeAi/backend/app/models/test.py), [backend/tests/test_phase4_tests_ide.py](file:///d:/CodegradeAi/backend/tests/test_phase4_tests_ide.py), [frontend/src/app/student/tests/[id]/solve/page.tsx](file:///d:/CodegradeAi/frontend/src/app/student/tests/[id]/solve/page.tsx), [frontend/src/app/admin/(protected)/tests/page.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/tests/page.tsx), [frontend/src/app/admin/(protected)/layout.tsx](file:///d:/CodegradeAi/frontend/src/app/admin/(protected)/layout.tsx).
+
+---
+
+### ADR-030: Live Sandbox `tmpfs`, HAProxy Stream Framing & Post-Commit Redis Outbox
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-30
+- **Phase:** Phase 2 & Phase 4 (Live Docker Bring-up)
+- **Decided By:** Senior Engineering Live Verification
+- **Context:** First full live Docker Compose run against `docker-socket-proxy` (HAProxy) and ephemeral sandbox containers exposed four real runtime defects invisible to mocked unit tests: (1) `/workspace` `tmpfs` lacked `uid=10001,gid=10001,mode=0700`, causing `Permission denied` creating `/workspace/main.py`; (2) calling `raw_sock.shutdown(1)` caused HAProxy inside `docker-socket-proxy` to drop upgraded attach stream responses while `run.sh` waited forever on `cat > /workspace/.cg_in`; (3) Docker defaults `tmpfs` to `noexec`, breaking execution of compiled C/C++ `/workspace/a.out`; (4) `enqueue_email` / `enqueue_submission` called `redis_client.lpush(...)` immediately after `db.flush()` before `db.commit()`, causing the worker to log `EmailLog <uuid> not found` when it popped jobs faster than PostgreSQL committed.
+- **Step / Action Taken:**
+  1. Updated `TMPFS_SPEC` in `runner/app/container_spec.py` to `{"/workspace": "rw,exec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700"}`.
+  2. Updated stdin framing in `runner/app/container_spec.py` and `runner/sandboxes/run.sh` to length-prefix **both** source code and `stdin` (`<src_len>\n<src><in_len>\n<in>`) using an exact-byte reader (`read_exact_bytes`), keeping `3<&-` closed during compilation, and removed `raw_sock.shutdown(1)` in `runner/app/sandbox.py`.
+  3. Removed empty `JAVA_TOOL_OPTIONS=""` from `runner/sandboxes/java/Dockerfile` to eliminate spurious `Picked up JAVA_TOOL_OPTIONS:` stderr output.
+  4. Added `schedule_redis_lpush(db, redis_client, queue_key, job_id)` in `backend/app/db/session.py` using SQLAlchemy `after_commit` and `after_rollback` session listeners, and routed `enqueue_email` and `enqueue_submission` through it.
+  5. Synced `frontend/package-lock.json` inside `node:22-alpine` (`npm install --package-lock-only --no-audit --no-fund`) so `frontend/Dockerfile`'s `npm ci` builds `@monaco-editor/react`.
+- **Reason Behind the Decision (Why Taken):** Fixes all live sandbox permission/execution bugs while preserving `--read-only` rootfs, `--cap-drop=ALL`, `--network=none`, `--pids-limit=32`, and compile-time FD isolation; eliminates the Redis/PostgreSQL pre-commit race cleanly with zero extra infrastructure.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Adding a `sleep()` before worker DB lookup or ignoring `not found` logs:* **Not taken** because it masks real race conditions, adds latency to every job, and still risks dropping jobs pushed by transactions that later roll back.
+  2. *Mounting `/var/run/docker.sock` directly on `runner` to bypass HAProxy:* **Not taken** because removing `docker-socket-proxy` weakens the `ADR-002` least-privilege boundary (`VOLUMES=0`, `PRIVILEGED=0`, `NETWORKS=0`).
+  3. *Dropping `--read-only` or running sandboxes as `root` to fix `/workspace` permissions:* **Not taken** because it destroys core sandbox containment (`TC-MAL-07`).
+  4. *Keeping `raw_sock.shutdown(1)` and reading `stdin` until EOF:* **Not taken** because HAProxy/`docker-socket-proxy` reliably terminates upgraded attach stream reads on client TCP half-close.
+  5. *Using SQLAlchemy `after_soft_rollback` instead of `after_rollback`:* **Not taken** because `after_soft_rollback` also fires on nested savepoint rollbacks, which would erroneously drop unrelated outer-transaction pushes; `after_rollback` correctly targets root transaction rollbacks (and callers always invoke `schedule_redis_lpush` after `db.flush()`).
+- **Trade-offs / Risks:** `schedule_redis_lpush` requires an active SQLAlchemy transaction (documented in docstring; callers call `db.flush()` first). If Redis is briefly unreachable at `after_commit`, the failure is logged and existing DB sweep loops recover the job.
+- **Files Affected:** [runner/app/container_spec.py](file:///d:/CodegradeAi/runner/app/container_spec.py), [runner/app/sandbox.py](file:///d:/CodegradeAi/runner/app/sandbox.py), [runner/sandboxes/run.sh](file:///d:/CodegradeAi/runner/sandboxes/run.sh), [runner/sandboxes/java/Dockerfile](file:///d:/CodegradeAi/runner/sandboxes/java/Dockerfile), [runner/tests/test_sandbox_unit.py](file:///d:/CodegradeAi/runner/tests/test_sandbox_unit.py), [backend/app/db/session.py](file:///d:/CodegradeAi/backend/app/db/session.py), [backend/app/services/email_service.py](file:///d:/CodegradeAi/backend/app/services/email_service.py), [backend/app/services/judge_worker.py](file:///d:/CodegradeAi/backend/app/services/judge_worker.py), [backend/tests/test_pre_phase4_hardening.py](file:///d:/CodegradeAi/backend/tests/test_pre_phase4_hardening.py), [frontend/package-lock.json](file:///d:/CodegradeAi/frontend/package-lock.json).
 
 ---
 

@@ -63,7 +63,7 @@ The platform is standardized on the following self-hosted stack orchestrated via
 - [ ] Team of **exactly 2 students**; proper Git workflow with branches, pull requests, and commits from both members.
 - [x] Single-command startup verified live via `docker compose up --build -d` (all 8 containers running/healthy).
 - [x] Real relational database (**PostgreSQL 16** + Alembic migrations).
-- [ ] Self-hosted code execution inside Docker Compose (Phase 2; `runner` skeleton implemented in Phase 0).
+- [x] Self-hosted code execution inside Docker Compose (Phase 2 — verified live across Python, C, C++, Java, and JavaScript + malicious probes).
 - [x] No hardcoded secrets or passwords in Git; `.env.example` documents every setting.
 - [x] Continuous **AI Usage Log** (`docs/AI_USAGE_LOG.md`), **AI Decisions Log** (`docs/DECISIONS.md`), and **Features Matrix** (`docs/FEATURES.md`) actively maintained.
 
@@ -145,7 +145,7 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 2: Sandboxed Code Execution Engine & Queue Workers `[IMPLEMENTED — Live Docker Matrix Pending Engine]`
+### Phase 2: Sandboxed Code Execution Engine & Queue Workers `[COMPLETED — Live Docker Matrix Verified]`
 **Goal:** Build and harden the self-hosted execution engine supporting Python + compiled languages (e.g., C, C++, Java, JavaScript) with strict container isolation and queue resilience.
 
 #### Key Tasks
@@ -193,7 +193,7 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 4: Timed Tests, Student Solve View & Integrity Monitoring `[IMPLEMENTED — Frontend Build Pending Node/Docker]`
+### Phase 4: Timed Tests, Student Solve View & Integrity Monitoring `[COMPLETED — Live Docker Stack Verified]`
 **Goal:** Deliver the complete exam/test experience—joining via access code, server-timed split-pane coding, public/custom "Run", full "Submit", live status updates, autosave/auto-submit, and integrity tracking.
 
 #### Key Tasks
