@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, FileCode2, PlusCircle } from "lucide-react";
+import { BookOpen, ClipboardList, FileCode2, PlusCircle } from "lucide-react";
 import { SidebarShell, type NavItem } from "@/components/SidebarShell";
 import { useAuth } from "@/context/AuthContext";
 
@@ -10,6 +10,7 @@ const TEACHER_NAV: NavItem[] = [
   { href: "/teacher", label: "Overview", icon: <BookOpen className="h-4 w-4" /> },
   { href: "/teacher/problems", label: "Problem Bank", icon: <FileCode2 className="h-4 w-4" /> },
   { href: "/teacher/problems/new", label: "New Problem", icon: <PlusCircle className="h-4 w-4" /> },
+  { href: "/teacher/tests", label: "Timed Tests", icon: <ClipboardList className="h-4 w-4" /> },
 ];
 
 export default function TeacherLayout({ children }: { children: React.ReactNode }) {
