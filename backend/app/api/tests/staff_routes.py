@@ -16,12 +16,14 @@ from app.api.tests.helpers import (
 from app.core.security import hash_password
 from app.db.base import utcnow
 from app.db.session import get_db
+from app.models.ai import AIEvaluation
 from app.models.enums import EmailTemplateType, UserRole
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.test import CodeDraft, IntegrityEvent, Test, TestEnrollment, TestProblem
 from app.models.user import User, UserSession
 from app.schemas.admin import PaginatedResponse
+from app.schemas.ai import AIEvaluationOut
 from app.schemas.test import (
     IntegrityEventOut,
     LiveDraftOut,
@@ -33,6 +35,7 @@ from app.schemas.test import (
     TestSummaryOut,
     TestUpdate,
 )
+from app.services.ai_judge_service import enqueue_ai_judge, serialize_ai_evaluation
 from app.services.audit_service import record_audit
 from app.services.email_service import enqueue_email
 from app.services.test_service import generate_access_code
@@ -362,9 +365,10 @@ def list_test_submissions(
 ) -> list[StaffSubmissionSummaryOut]:
     load_test_or_404(db, test_id)
     rows = (
-        db.query(Submission, User.full_name, User.email, Problem.title)
+        db.query(Submission, User.full_name, User.email, Problem.title, AIEvaluation)
         .join(User, User.id == Submission.student_id)
         .outerjoin(Problem, Problem.id == Submission.problem_id)
+        .outerjoin(AIEvaluation, AIEvaluation.submission_id == Submission.id)
         .filter(Submission.test_id == test_id)
         .order_by(Submission.created_at.desc())
         .limit(500)
@@ -385,8 +389,81 @@ def list_test_submissions(
             total_count=sub.total_count,
             peak_time_ms=sub.peak_time_ms,
             peak_memory_kb=sub.peak_memory_kb,
+            flagged_for_review=sub.flagged_for_review,
+            flag_reason=sub.flag_reason,
+            ai_status=ai_eval.status if ai_eval is not None else None,
+            ai_assessment=ai_eval.assessment if ai_eval is not None else None,
+            ai_score=ai_eval.score if ai_eval is not None else None,
             created_at=sub.created_at,
             judged_at=sub.judged_at,
         )
-        for sub, full_name, email, prob_title in rows
+        for sub, full_name, email, prob_title, ai_eval in rows
     ]
+
+
+@router.get(
+    "/{test_id}/submissions/{submission_id}/ai-evaluation",
+    response_model=AIEvaluationOut,
+    dependencies=[Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN))],
+)
+def get_submission_ai_evaluation(
+    test_id: uuid.UUID,
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> AIEvaluationOut:
+    load_test_or_404(db, test_id)
+    sub = (
+        db.query(Submission)
+        .filter(Submission.id == submission_id, Submission.test_id == test_id)
+        .first()
+    )
+    if sub is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found.")
+    eval_row = db.query(AIEvaluation).filter(AIEvaluation.submission_id == sub.id).first()
+    if eval_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No AI evaluation recorded for this submission yet.",
+        )
+    return AIEvaluationOut(**serialize_ai_evaluation(eval_row, sub))
+
+
+@router.post(
+    "/{test_id}/submissions/{submission_id}/ai-retry",
+    response_model=AIEvaluationOut,
+    dependencies=[Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN))],
+)
+def retry_submission_ai_evaluation(
+    test_id: uuid.UUID,
+    submission_id: uuid.UUID,
+    request: Request,
+    auth: tuple[UserSession, User] = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> AIEvaluationOut:
+    _, user = auth
+    load_test_or_404(db, test_id)
+    sub = (
+        db.query(Submission)
+        .filter(Submission.id == submission_id, Submission.test_id == test_id)
+        .first()
+    )
+    if sub is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found.")
+    redis_client = tests_pkg.get_redis_client()
+    eval_row = enqueue_ai_judge(db, sub, redis_client=redis_client)
+    if eval_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Submission must be FINISHED (non-IE) before running AI judge.",
+        )
+    record_audit(
+        db,
+        action="AI_JUDGE_RETRY",
+        actor=user,
+        target_type="submission",
+        target_id=str(sub.id),
+        ip_address=get_client_ip(request),
+    )
+    db.commit()
+    db.refresh(eval_row)
+    return AIEvaluationOut(**serialize_ai_evaluation(eval_row, sub))

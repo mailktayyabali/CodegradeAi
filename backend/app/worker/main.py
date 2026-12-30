@@ -14,6 +14,11 @@ from app.db.session import SessionLocal, get_redis_client
 from app.models.email_log import EmailLog
 from app.models.enums import EmailStatus, SubmissionStatus
 from app.models.submission import Submission
+from app.services.ai_judge_service import (
+    AI_QUEUE_KEY,
+    process_ai_judge_job,
+    sweep_pending_ai_evaluations,
+)
 from app.services.email_service import EMAIL_QUEUE_KEY, process_email_job
 from app.services.judge_worker import (
     JUDGE_QUEUE_KEY,
@@ -87,11 +92,51 @@ def _list_due_submission_ids(limit: int) -> list[uuid.UUID]:
 def _run_judge_task(submission_id: uuid.UUID, sem: threading.BoundedSemaphore) -> None:
     try:
         with SessionLocal() as db:
-            process_submission_from_db(db, submission_id)
+            process_submission_from_db(db, submission_id, redis_client=get_redis_client())
     except Exception as exc:
         logger.error("Judge task failed for submission %s: %s", submission_id, exc)
     finally:
         sem.release()
+
+
+def _run_ai_task(submission_id: uuid.UUID, sem: threading.BoundedSemaphore) -> None:
+    try:
+        with SessionLocal() as db:
+            process_ai_judge_job(db, submission_id)
+    except Exception as exc:
+        logger.error("AI judge task failed for submission %s: %s", submission_id, exc)
+    finally:
+        sem.release()
+
+
+def _run_ai_sweep_task(sem: threading.BoundedSemaphore) -> None:
+    try:
+        with SessionLocal() as db:
+            sweep_pending_ai_evaluations(db)
+    except Exception as exc:
+        logger.error("AI DB sweep failed: %s", exc)
+    finally:
+        sem.release()
+
+
+def _submit_ai_task(
+    executor: ThreadPoolExecutor,
+    sem: threading.BoundedSemaphore,
+    raw_id: object,
+) -> None:
+    try:
+        submission_id = uuid.UUID(str(raw_id))
+    except ValueError:
+        logger.warning("Ignoring malformed AI judge job ID in Redis: %r", raw_id)
+        return
+    if not sem.acquire(blocking=False):
+        logger.warning("AI pool busy; leaving submission %s for DB sweep", submission_id)
+        return
+    try:
+        executor.submit(_run_ai_task, submission_id, sem)
+    except Exception:
+        sem.release()
+        raise
 
 
 def _run_email_sweep_task(sem: threading.BoundedSemaphore) -> None:
@@ -163,18 +208,23 @@ def run_worker_loop() -> None:
     judge_sem = threading.BoundedSemaphore(max_workers)
     email_workers = 2
     email_sem = threading.BoundedSemaphore(email_workers)
+    ai_workers = 2
+    ai_sem = threading.BoundedSemaphore(ai_workers)
     last_sweep = 0.0
+    last_ai_sweep = 0.0
     last_reap = 0.0
     logger.info(
-        "Worker started on host %s (judge_concurrency=%s, email_concurrency=%s)",
+        "Worker started on host %s (judge_concurrency=%s, email_concurrency=%s, ai_concurrency=%s)",
         hostname,
         max_workers,
         email_workers,
+        ai_workers,
     )
 
     with (
         ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="judge-worker") as judge_pool,
         ThreadPoolExecutor(max_workers=email_workers, thread_name_prefix="email-worker") as email_pool,
+        ThreadPoolExecutor(max_workers=ai_workers, thread_name_prefix="ai-worker") as ai_pool,
     ):
         while True:
             redis_client = get_redis_client()
@@ -183,12 +233,15 @@ def run_worker_loop() -> None:
                     redis_client.set(heartbeat_key, utcnow().isoformat(), ex=30)
                     has_judge_slot = judge_sem.acquire(blocking=False)
                     if has_judge_slot:
-                        item = redis_client.blpop([JUDGE_QUEUE_KEY, EMAIL_QUEUE_KEY], timeout=3)
+                        item = redis_client.blpop(
+                            [JUDGE_QUEUE_KEY, AI_QUEUE_KEY, EMAIL_QUEUE_KEY], timeout=3
+                        )
                         if item is None:
                             judge_sem.release()
                         else:
                             queue_name, raw_id = item
-                            if str(queue_name) == JUDGE_QUEUE_KEY:
+                            q_str = str(queue_name)
+                            if q_str == JUDGE_QUEUE_KEY:
                                 try:
                                     submission_id = uuid.UUID(str(raw_id))
                                 except ValueError:
@@ -198,14 +251,20 @@ def run_worker_loop() -> None:
                                     )
                                 else:
                                     judge_pool.submit(_run_judge_task, submission_id, judge_sem)
+                            elif q_str == AI_QUEUE_KEY:
+                                judge_sem.release()
+                                _submit_ai_task(ai_pool, ai_sem, raw_id)
                             else:
                                 judge_sem.release()
                                 _submit_email_task(email_pool, email_sem, raw_id)
                     else:
-                        item = redis_client.blpop(EMAIL_QUEUE_KEY, timeout=1)
+                        item = redis_client.blpop([AI_QUEUE_KEY, EMAIL_QUEUE_KEY], timeout=1)
                         if item is not None:
-                            _, raw_id = item
-                            _submit_email_task(email_pool, email_sem, raw_id)
+                            queue_name, raw_id = item
+                            if str(queue_name) == AI_QUEUE_KEY:
+                                _submit_ai_task(ai_pool, ai_sem, raw_id)
+                            else:
+                                _submit_email_task(email_pool, email_sem, raw_id)
                 except Exception as exc:
                     logger.warning("Worker Redis loop warning: %s", exc)
                     time.sleep(2)
@@ -225,6 +284,15 @@ def run_worker_loop() -> None:
                 except Exception as exc:
                     logger.error("Judge DB sweep failed: %s", exc)
                 last_sweep = now_mono
+
+            if now_mono - last_ai_sweep >= 15.0:
+                if ai_sem.acquire(blocking=False):
+                    try:
+                        ai_pool.submit(_run_ai_sweep_task, ai_sem)
+                    except Exception:
+                        ai_sem.release()
+                        logger.error("Failed submitting AI DB sweep")
+                last_ai_sweep = now_mono
 
             if now_mono - last_reap >= 30.0:
                 try:

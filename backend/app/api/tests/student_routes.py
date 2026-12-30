@@ -16,15 +16,18 @@ from app.api.tests.helpers import (
     to_student_submission_out,
     to_student_test_summary,
 )
+from app.core.config import get_settings
 from app.core.rate_limit import rate_limiter
 from app.core.security import verify_password
 from app.db.base import utcnow
 from app.db.session import get_db
+from app.models.ai import AIHintLog
 from app.models.enums import EmailTemplateType, ProblemStatus, UserRole, Verdict
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.test import CodeDraft, IntegrityEvent, Test, TestEnrollment
 from app.models.user import User, UserSession
+from app.schemas.ai import StudentHintRequest, StudentHintResponse
 from app.schemas.auth import MessageResponse
 from app.schemas.problem import PublicTestCaseOut, StarterCodeOut, StudentProblemDetailOut
 from app.schemas.test import (
@@ -43,9 +46,11 @@ from app.schemas.test import (
     StudentTestSummaryOut,
     SubmitCodeRequest,
 )
+from app.services.ai_testcase_assistant import HINT_PROMPT_VERSION, generate_student_hint
 from app.services.comparators import compare_outputs
 from app.services.email_service import enqueue_email
 from app.services.judge_worker import enqueue_submission
+from app.services.llm_client import LLMProviderError, call_llm
 from app.services.problem_service import get_public_test_cases
 from app.services.runner_client import call_runner
 from app.services.settings_service import get_or_create_platform_settings
@@ -662,3 +667,86 @@ def log_integrity_event(
     )
     db.commit()
     return MessageResponse(message="Integrity event recorded.")
+
+
+@router.post(
+    "/tests/{test_id}/problems/{problem_id}/hint",
+    response_model=StudentHintResponse,
+)
+def request_student_ai_hint(
+    test_id: uuid.UUID,
+    problem_id: uuid.UUID,
+    payload: StudentHintRequest,
+    auth: tuple[UserSession, User] = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> StudentHintResponse:
+    """Provide a rate-limited, logged conceptual hint (zero hidden tests or full solutions)."""
+    _, user = auth
+    cfg = get_or_create_platform_settings(db)
+    if not cfg.ai_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI hints are currently disabled by the platform administrator.",
+        )
+
+    test = load_test_or_404(db, test_id)
+    enrollment = _get_enrollment_or_403(db, test.id, user.id)
+    if not is_enrollment_active(test, enrollment):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Test session is not active.",
+        )
+    ensure_problem_in_test(db, test.id, problem_id)
+    problem = db.get(Problem, problem_id)
+    if problem is None or problem.status != ProblemStatus.PUBLISHED:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found.")
+
+    max_hints = max(1, get_settings().ai_hint_max_per_problem)
+    used_count = int(
+        db.query(func.count(AIHintLog.id))
+        .filter(
+            AIHintLog.student_id == user.id,
+            AIHintLog.test_id == test.id,
+            AIHintLog.problem_id == problem.id,
+        )
+        .scalar()
+        or 0
+    )
+    if used_count >= max_hints:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Hint limit reached ({max_hints} per problem).",
+        )
+
+    try:
+        model_name, hint_text = generate_student_hint(
+            problem,
+            language=payload.language,
+            source_code=payload.source_code,
+            llm_fn=call_llm,
+        )
+    except LLMProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"AI hint service unavailable: {exc}",
+        ) from exc
+
+    db.add(
+        AIHintLog(
+            student_id=user.id,
+            test_id=test.id,
+            problem_id=problem.id,
+            model_name=model_name,
+            prompt_version=HINT_PROMPT_VERSION,
+            hint_text=hint_text,
+        )
+    )
+    db.commit()
+    used_after = used_count + 1
+    return StudentHintResponse(
+        hint_text=hint_text,
+        hints_used=used_after,
+        hints_remaining=max(0, max_hints - used_after),
+        max_hints=max_hints,
+        prompt_version=HINT_PROMPT_VERSION,
+    )
