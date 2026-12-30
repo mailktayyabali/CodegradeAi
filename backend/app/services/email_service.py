@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.base import utcnow
+from app.db.session import schedule_redis_lpush
 from app.models.email_log import EmailLog
 from app.models.enums import EmailStatus, EmailTemplateType
 from app.services.settings_service import get_or_create_platform_settings
@@ -185,11 +186,7 @@ def enqueue_email(
     db.add(log_row)
     db.flush()
 
-    if redis_client is not None:
-        try:
-            redis_client.lpush(EMAIL_QUEUE_KEY, str(log_row.id))
-        except Exception as exc:
-            logger.warning("Failed to push email job to Redis (will be swept from DB): %s", exc)
+    schedule_redis_lpush(db, redis_client, EMAIL_QUEUE_KEY, str(log_row.id))
 
     return log_row
 

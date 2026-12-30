@@ -92,3 +92,28 @@ def test_submit_email_task_dispatches_and_ignores_malformed_id(
         _submit_email_task(pool, sem, str(target_id))
         assert done.wait(timeout=5)
     assert seen == [target_id]
+
+
+def test_schedule_redis_lpush_waits_for_commit_and_drops_on_rollback(
+    db_session: Session,
+) -> None:
+    pushed: list[tuple[str, str]] = []
+
+    class _FakeQueueRedis:
+        def lpush(self, key: str, value: str) -> None:
+            pushed.append((key, value))
+
+    fake = _FakeQueueRedis()
+    # Active transaction rollback drops queued pushes (matches enqueue_* after db.flush()).
+    db_session.begin()
+    db_session_mod.schedule_redis_lpush(db_session, fake, "q:test", "job-rollback")
+    assert pushed == []
+    db_session.rollback()
+    assert pushed == []
+
+    # Active transaction commit flushes queued pushes after DB commit.
+    db_session.begin()
+    db_session_mod.schedule_redis_lpush(db_session, fake, "q:test", "job-commit")
+    assert pushed == []
+    db_session.commit()
+    assert pushed == [("q:test", "job-commit")]

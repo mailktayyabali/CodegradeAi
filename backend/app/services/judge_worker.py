@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.base import utcnow
+from app.db.session import schedule_redis_lpush
 from app.models.enums import SubmissionStatus, Verdict
 from app.models.problem import TestCase
 from app.models.submission import Submission, SubmissionCaseResult
@@ -32,11 +33,7 @@ def enqueue_submission(
     db.add(submission)
     db.flush()
 
-    if redis_client is not None:
-        try:
-            redis_client.lpush(JUDGE_QUEUE_KEY, str(submission.id))
-        except Exception as exc:
-            logger.warning("Failed pushing submission %s to Redis: %s", submission.id, exc)
+    schedule_redis_lpush(db, redis_client, JUDGE_QUEUE_KEY, str(submission.id))
 
     return submission
 
