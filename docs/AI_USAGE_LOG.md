@@ -220,7 +220,19 @@
 
 ---
 
-### Entry #014 — `[Template: Copy for Next Significant AI Interaction]`
+### Entry #014 — Phase 4 Timed Tests, Student Solve IDE & Integrity Monitoring
+- **Date:** `2026-12-29`
+- **Team Member:** `Team + AI Assistant`
+- **AI Tool / Model:** `Google Antigravity`
+- **Task:** `Implement Phase 4 end-to-end: DB migration 0004 (tests, test_problems, test_enrollments, code_drafts, integrity_events + FKs on submissions), test_service (server-clock deadline, enrollment gate, auto-submit worker), modular api/tests/ package, Teacher Test Builder & Live Draft/Integrity Console, Student Lobby, Disclosure & Monaco Split-Pane Solve IDE`
+- **Output Summary:** Built `0004_phase4_tests_and_ide.py`, `backend/app/models/test.py`, `backend/app/services/test_service.py`, `backend/app/schemas/test.py`, `backend/app/api/tests/{__init__,helpers,staff_routes,student_routes}.py`, wired `auto_submit_expired_enrollments` into `worker/main.py`, gated `GET /api/student/problems/{id}` behind opened test enrollment, added `@monaco-editor/react` dynamic wrapper `CodeEditor.tsx` plus Teacher & Student App Router pages, and recorded `ADR-027` & `ADR-028`.
+- **What Was Wrong, Insecure, or Hallucinated:** Caught 3 subtle bugs during implementation before committing: (1) initial JSX `<pre>Input:\n{...}</pre>` renders literal `\n` in React unless wrapped as `{"Input:\n"}`; (2) `helpers.py` was initially created under `app/services/` instead of `app/api/tests/` and removed immediately; (3) `test_problems.py` called `GET /api/student/problems/{id}` without enrollment, updated to assert `403` unenrolled and `200` zero-leak enrolled.
+- **How We Detected It:** Direct inspection, `alembic upgrade/downgrade/upgrade`, `ruff check`, and `pytest`.
+- **What We Changed:** Fixed all 3 issues, added end-to-end `test_phase4_tests_ide.py` covering RBAC, access password, enrollment gate, non-hidden `Run`, `409` in-flight lock, horizontal IDOR (`404`), hidden-stderr zero leak, integrity telemetry limits, and auto-submit on expiry.
+
+---
+
+### Entry #015 — `[Template: Copy for Next Significant AI Interaction]`
 - **Date:** `YYYY-MM-DD`
 - **Team Member:** `[Member A / Member B]`
 - **AI Tool / Model:** `[e.g., Antigravity / Claude / ChatGPT / GitHub Copilot]`
@@ -314,40 +326,14 @@
 - **How We Detected It:** Pre-commit security and SQLAlchemy lifecycle review.
 - **Verified Fix:** Length-prefixed `stdin` framing with unlinked `/workspace/.cg_in`, explicit `3<&-` on compile commands (`ADR-016`), and `db.refresh(claimed)` after `UPDATE ... WHERE status='QUEUED'` (`ADR-018`).
 
-### Case Study #5 — Default `.local` Admin Email Passing Seed But Failing Login (`422`)
-- **Date & Phase:** `Phase 1/2 Live Testing (2026-12-24)`
-- **AI Tool Used:** Google Antigravity
-- **Prompt Given:** Configure default `ADMIN_EMAIL` / `SMTP_FROM_EMAIL` in `.env.example`, `docker-compose.yml`, `config.py`, and the essentials seeder.
-- **Flawed AI Output:**
-  ```env
-  ADMIN_EMAIL=admin@codegrade.local
-  SMTP_FROM_EMAIL=noreply@codegrade.local
-  ```
-  combined with `seed_essentials()` inserting `env.admin_email` without running Pydantic `EmailStr` validation.
-- **Vulnerability / Bug Analysis:** `email-validator` v2 (used by Pydantic `EmailStr` in `LoginRequest`, `UserOut`, and `PlatformSettingsUpdate`) rejects the special-use `.local` TLD. Because unit tests in `test_auth.py` used `admin@example.com` while `test_seed.py` tested `admin@codegrade.local` without submitting it to `LoginRequest`, the seeder created an admin account that could never log in (`HTTP 422`).
-- **How We Detected It:** Manual browser sign-in at `http://localhost:3000/admin/login` returned `422 Unprocessable Entity`, confirmed via direct `LoginRequest` validation test.
-- **Verified Fix:** Replaced `@codegrade.local` with `@codegrade.dev` across `.env.example`, `docker-compose.yml`, `config.py`, `settings.py`, `test_seed.py`, and `admin/login/page.tsx`, added `TypeAdapter(EmailStr)` validation to `seed_essentials()`, and added regression tests in `backend/tests/test_seed.py`.
-
-### Case Study #6 — Runner Compile Time Counted Toward Runtime `TLE` & `selectinload` Test Blobs in Problem Listing
-- **Date & Phase:** `Phase 2–3 Quality Audit (2026-12-25)`
-- **AI Tool Used:** Google Antigravity
-- **Prompt Given:** Audit codebase quality across Phase 0–3 runner, backend, and frontend code.
-- **Flawed AI Output:**
-  ```python
-  # 1. runner/app/sandbox.py — included g++/javac compile time in elapsed_ms:
-  exec_started = time.monotonic()
-  raw_stdout, raw_stderr, timed_out, ole = _read_multiplexed_stream(...)
-  elapsed_ms = int((time.monotonic() - exec_started) * 1000)
-  if elapsed_ms > limits.time_limit_ms:
-      return ..., CaseExecutionResult(status="TLE", ...)
-
-  # 2. backend/app/api/problems.py — loaded full test case blobs just to count:
-  query = db.query(Problem).options(selectinload(Problem.test_cases))
-  all_matching = query.order_by(Problem.updated_at.desc()).all()
-  ```
-- **Vulnerability / Bug Analysis:** Compiled C++/Java solutions easily spend `1–2.5s` compiling before executing user code in `5ms`, causing false `TLE` verdicts on `1000–2000ms` problems. Separately, `selectinload(Problem.test_cases)` loaded every hidden `input_text`/`expected_output_text` (up to 512 KB each) into Python memory on every question-bank page load.
-- **How We Detected It:** Manual code quality & performance audit prior to Phase 4.
-- **Verified Fix:** Split `runner/app/stream_io.py` to start the runtime timer and tighten the deadline only after `CG_RUN_MARKER_*` appears on `stdout` (`test_compile_time_does_not_cause_false_tle`), and switched `list_problems` to SQL `COUNT`/`OFFSET`/`LIMIT` plus `GROUP BY` `fetch_case_counts_by_problem()` (`ADR-022`).
+### Case Study #5 — `[e.g., Hallucinated Library Flag / Broken Zombie Process Cleanup]`
+- **Date & Phase:** `...`
+- **AI Tool Used:** `...`
+- **Prompt Given:** `...`
+- **Flawed AI Output:** `...`
+- **Vulnerability / Bug Analysis:** `...`
+- **How We Detected It:** `...`
+- **Verified Fix:** `...`
 
 ---
 

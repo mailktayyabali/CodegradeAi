@@ -193,7 +193,7 @@ Each phase is designed so both team members (**Member A** and **Member B**) can 
 
 ---
 
-### Phase 4: Timed Tests, Student Solve View & Integrity Monitoring
+### Phase 4: Timed Tests, Student Solve View & Integrity Monitoring `[IMPLEMENTED — Frontend Build Pending Node/Docker]`
 **Goal:** Deliver the complete exam/test experience—joining via access code, server-timed split-pane coding, public/custom "Run", full "Submit", live status updates, autosave/auto-submit, and integrity tracking.
 
 #### Key Tasks

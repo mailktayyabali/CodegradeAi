@@ -38,6 +38,8 @@
 | [ADR-024](#adr-024-compose-auto-built-sandbox-images--concurrent-judge-worker-pool) | Compose Auto-Built Sandbox Images & Concurrent Judge Worker Pool | 2–3 | `ACCEPTED` | 2026-12-25 |
 | [ADR-025](#adr-025-singleton-redis-pool-isolated-email-pool--non-blocking-scan) | Singleton Redis Pool, Isolated Email Pool & Non-Blocking `scan_iter` | 2–3 | `ACCEPTED` | 2026-12-29 |
 | [ADR-026](#adr-026-nextjs-proxy-security-header-forwarding-xff-trust-gate--body-cap) | Next.js Proxy Security Header Forwarding, `X-Forwarded-For` Trust Gate & Body Cap | 1–4 | `ACCEPTED` | 2026-12-29 |
+| [ADR-027](#adr-027-server-authoritative-exam-window-enrollment-gate--in-flight-lock) | Server-Authoritative Exam Window, Enrollment Gate & In-Flight Submission Lock | 4 | `ACCEPTED` | 2026-12-29 |
+| [ADR-028](#adr-028-separate-non-persisted-public-run-vs-queued-submit--monaco-wrapper) | Separate Non-Persisted Public `Run` vs Queued `Submit` & Dynamic Monaco Wrapper | 4 | `ACCEPTED` | 2026-12-29 |
 
 ---
 
@@ -462,6 +464,48 @@
   2. *Unconditionally stripping `X-Forwarded-For` even behind a real proxy:* **Not taken** because production deployments behind Nginx/Cloudflare need per-client IPs for shared-network rate limiting once a trusted proxy overwrites the header.
 - **Trade-offs / Risks:** In default direct-Compose dev (`TRUST_PROXY_HEADERS=false`), all proxied requests share the `frontend` container IP for IP-based rate limits; per-account lockout (`MAX_LOGIN_ATTEMPTS`) still isolates individual accounts.
 - **Files Affected:** [frontend/src/app/api/[...path]/route.ts](file:///d:/CodegradeAi/frontend/src/app/api/[...path]/route.ts), [frontend/next.config.ts](file:///d:/CodegradeAi/frontend/next.config.ts), [.env.example](file:///d:/CodegradeAi/.env.example), [docker-compose.yml](file:///d:/CodegradeAi/docker-compose.yml).
+
+---
+
+### ADR-027: Server-Authoritative Exam Window, Enrollment Gate & In-Flight Submission Lock
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-29
+- **Phase:** Phase 4
+- **Decided By:** Senior Engineering Security Design
+- **Context:** Timed exams require enforcing exam start/end deadlines without trusting client clocks, preventing students from peeking at unreleased exam questions by guessing problem UUIDs, blocking parallel double-submissions, and auto-submitting saved drafts at expiry.
+- **Step / Action Taken:**
+  1. Stored `started_at` and `expires_at = min(started_at + duration_minutes, test.closes_at)` on `test_enrollments` using server UTC (`compute_effective_deadline`), returning `server_time` with test payloads so the UI timer only corrects display drift.
+  2. Gated `GET /api/student/problems/{problem_id}` via `ensure_student_can_access_problem()` (`403` unless enrolled in a test containing that problem with `opens_at <= now`).
+  3. Enforced `has_in_flight_submission()` returning `409 Conflict` when a `QUEUED` or `RUNNING` submission already exists for `(student, test, problem)`.
+  4. Added `auto_submit_expired_enrollments()` into `worker/main.py` (every 30s) submitting the latest non-empty `CodeDraft` per problem when `expires_at <= now`.
+  5. Added batch foreign-key constraints on `submissions` (`test_id`, `problem_id`) and `submission_case_results` (`test_case_id`) in `0004_phase4_tests_and_ide.py`.
+- **Reason Behind the Decision (Why Taken):** Prevents client-clock tampering, closes the Phase 3 unreleased-problem peek vulnerability, enforces fair submission limits, and ensures students never lose saved drafts at timer expiration.
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Leaving `GET /api/student/problems/{id}` open to any `PUBLISHED` problem:* **Not taken** because students could inspect exam problems early before `opens_at` or without enrolling.
+  2. *Triggering auto-submit only from a browser `setTimeout` when the timer hits `00:00`:* **Not taken** because closing the tab or losing Wi-Fi would prevent submission.
+  3. *Allowing students to keep `PUT /draft` open after `expires_at`:* **Not taken** because server-side `is_enrollment_active()` must reject post-deadline writes.
+- **Trade-offs / Risks:** `auto_submit_expired_enrollments` runs on a 30s worker sweep (up to ~30s delay before queued auto-submission executes); `multi-teacher` problem editing remains intentionally collaborative/shared across teachers for bank reuse.
+- **Files Affected:** [backend/app/models/test.py](file:///d:/CodegradeAi/backend/app/models/test.py), [backend/alembic/versions/0004_phase4_tests_and_ide.py](file:///d:/CodegradeAi/backend/alembic/versions/0004_phase4_tests_and_ide.py), [backend/app/services/test_service.py](file:///d:/CodegradeAi/backend/app/services/test_service.py), [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/api/problems/bank.py](file:///d:/CodegradeAi/backend/app/api/problems/bank.py), [backend/app/worker/main.py](file:///d:/CodegradeAi/backend/app/worker/main.py).
+
+---
+
+### ADR-028: Separate Non-Persisted Public `Run` vs Queued `Submit` & Dynamic Monaco Wrapper
+- **Status:** `ACCEPTED`
+- **Date:** 2026-12-29
+- **Phase:** Phase 4
+- **Decided By:** Senior Engineering Architecture
+- **Context:** Students need fast feedback when testing code against public examples + custom `stdin` without consuming official submission limits or touching hidden test cases, plus a responsive split-pane code editor in Next.js 15 App Router.
+- **Step / Action Taken:**
+  1. Implemented `POST /api/student/tests/{test_id}/problems/{problem_id}/run` calling `get_public_test_cases()` only, running via `call_runner()` + `compare_outputs()`, rate-limited by `PlatformSettings.max_runs_per_minute`, without creating a `Submission` row.
+  2. Implemented `POST .../submit` enqueuing into `JUDGE_QUEUE_KEY` + `SUBMISSION_RECEIVED` email, serialized via strict `StudentSubmissionOut`/`StudentCaseResultOut` where hidden rows return **only** `{ordinal, is_public: false, verdict}` (no `actual_output`, `input_text`, `expected_output_text`, `time_ms`, `memory_kb`, or `stderr`).
+  3. Added `@monaco-editor/react` loaded via `next/dynamic` (`ssr: false`) inside `frontend/src/components/CodeEditor.tsx` with `onPasteCapture` reporting only character length to `/integrity-events`.
+- **Reason Behind the Decision (Why Taken):** Keeps hidden cases completely unreachable during `Run`, preserves official submission quotas, protects Next.js SSR from Monaco `window` errors, and minimizes integrity telemetry (paste length only, not clipboard text).
+- **Alternatives & Actions Not Taken (and Why Rejected):**
+  1. *Sending hidden cases to `Run` and filtering output in the frontend:* **Not taken** because hidden inputs/outputs must never leave the server.
+  2. *Recording raw pasted clipboard text in `integrity_events`:* **Not taken** for privacy/data minimization; timestamp and character length suffice for review.
+  3. *Importing Monaco synchronously:* **Not taken** because Next.js 15 SSR fails on browser-only globals.
+- **Trade-offs / Risks:** `npm install` + `next build` must run inside Docker/Node environment to install `@monaco-editor/react` and regenerate `package-lock.json`.
+- **Files Affected:** [backend/app/api/tests/student_routes.py](file:///d:/CodegradeAi/backend/app/api/tests/student_routes.py), [backend/app/api/tests/helpers.py](file:///d:/CodegradeAi/backend/app/api/tests/helpers.py), [backend/app/schemas/test.py](file:///d:/CodegradeAi/backend/app/schemas/test.py), [frontend/package.json](file:///d:/CodegradeAi/frontend/package.json), [frontend/src/components/CodeEditor.tsx](file:///d:/CodegradeAi/frontend/src/components/CodeEditor.tsx), [frontend/src/app/student/tests/[id]/solve/page.tsx](file:///d:/CodegradeAi/frontend/src/app/student/tests/[id]/solve/page.tsx).
 
 ---
 
