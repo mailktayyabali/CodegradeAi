@@ -62,3 +62,20 @@ class ProblemStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
+
+
+class ScoringMode(StrEnum):
+    PARTIAL = "PARTIAL"
+    ALL_OR_NOTHING = "ALL_OR_NOTHING"
+
+
+class AggregationMode(StrEnum):
+    BEST = "BEST"
+    LAST = "LAST"
+
+
+class IntegrityEventType(StrEnum):
+    TAB_HIDDEN = "TAB_HIDDEN"
+    WINDOW_BLUR = "WINDOW_BLUR"
+    PASTE = "PASTE"
+    FULLSCREEN_EXIT = "FULLSCREEN_EXIT"
