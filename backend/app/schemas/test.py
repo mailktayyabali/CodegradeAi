@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import (
     AggregationMode,
+    AIAssessment,
+    AIJudgeStatus,
     IntegrityEventType,
     ProblemDifficulty,
     ScoringMode,
@@ -157,6 +159,11 @@ class StaffSubmissionSummaryOut(BaseModel):
     total_count: int
     peak_time_ms: int
     peak_memory_kb: int
+    flagged_for_review: bool = False
+    flag_reason: str | None = None
+    ai_status: AIJudgeStatus | None = None
+    ai_assessment: AIAssessment | None = None
+    ai_score: float | None = None
     created_at: datetime
     judged_at: datetime | None = None
 

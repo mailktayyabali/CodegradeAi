@@ -323,6 +323,66 @@ export interface IntegrityEvent {
   occurred_at: string;
 }
 
+export type AIJudgeStatus = "PENDING" | "COMPLETED" | "UNAVAILABLE" | "SKIPPED";
+export type AIAssessment = "likely_correct" | "partially_correct" | "likely_incorrect";
+
+export interface AIDetectedIssue {
+  category: string;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  description: string;
+}
+
+export interface AIEvaluation {
+  id: string;
+  submission_id: string;
+  status: AIJudgeStatus;
+  model_name: string;
+  prompt_version: string;
+  assessment: AIAssessment | null;
+  score: number | null;
+  reasoning: string;
+  detected_issues: AIDetectedIssue[];
+  time_complexity: string;
+  space_complexity: string;
+  quality_notes: string;
+  confidence: number | null;
+  requires_human_review: boolean;
+  raw_response: string;
+  error_message: string | null;
+  latency_ms: number;
+  attempt_count: number;
+  flagged_for_review: boolean;
+  flag_reason: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface VerifiedTestCaseCandidate {
+  category: string;
+  rationale: string;
+  stdin_input: string;
+  expected_output: string;
+  suggested_visibility: "PUBLIC" | "HIDDEN";
+  time_ms: number;
+  memory_kb: number;
+}
+
+export interface AITestCaseGenerateResponse {
+  model_name: string;
+  prompt_version: string;
+  candidates: VerifiedTestCaseCandidate[];
+  discarded_count: number;
+  discarded_reasons: string[];
+}
+
+export interface StudentHintResponse {
+  hint_text: string;
+  hints_used: number;
+  hints_remaining: number;
+  max_hints: number;
+  prompt_version: string;
+}
+
 export interface StaffSubmissionSummary {
   id: string;
   student_id: string;
@@ -337,6 +397,11 @@ export interface StaffSubmissionSummary {
   total_count: number;
   peak_time_ms: number;
   peak_memory_kb: number;
+  flagged_for_review?: boolean;
+  flag_reason?: string | null;
+  ai_status?: AIJudgeStatus | null;
+  ai_assessment?: AIAssessment | null;
+  ai_score?: number | null;
   created_at: string;
   judged_at: string | null;
 }

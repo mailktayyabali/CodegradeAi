@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Upload } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { StatusBadge } from "@/components/StatusBadge";
+import { AITestCaseAssistantPanel } from "@/components/teacher/problem-editor/AITestCaseAssistantPanel";
 import { ApiError, apiFetch } from "@/lib/api";
 import type {
   BulkTestCaseImportResponse,
@@ -104,6 +105,11 @@ export function TestCasesTab({ problem, onReload, onBanner }: TestCasesTabProps)
 
   return (
     <div className="space-y-4">
+      <AITestCaseAssistantPanel
+        problemId={problem.id}
+        onApproved={onReload}
+        onBanner={onBanner}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2">
           <StatusBadge

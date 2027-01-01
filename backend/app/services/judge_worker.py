@@ -14,6 +14,7 @@ from app.db.session import schedule_redis_lpush
 from app.models.enums import SubmissionStatus, Verdict
 from app.models.problem import TestCase
 from app.models.submission import Submission, SubmissionCaseResult
+from app.services.ai_judge_service import enqueue_ai_judge
 from app.services.runner_client import call_runner
 from app.services.verdict_service import CaseSpec, evaluate_execution_response
 
@@ -65,6 +66,8 @@ def process_judge_job(
     cases: list[CaseSpec],
     *,
     runner_fn: Callable[..., dict[str, Any]] = call_runner,
+    redis_client: redis.Redis | None = None,
+    enqueue_ai: bool = True,
 ) -> Submission | None:
     """Claim, execute in isolated runner, evaluate outside sandbox, and persist verdict.
 
@@ -151,6 +154,12 @@ def process_judge_job(
     submission.last_error = None
     submission.next_retry_at = None
     submission.judged_at = now
+    db.flush()
+    if enqueue_ai:
+        try:
+            enqueue_ai_judge(db, submission, redis_client=redis_client)
+        except Exception as exc:
+            logger.warning("Failed enqueueing AI evaluation for %s: %s", submission.id, exc)
     db.commit()
     db.refresh(submission)
     return submission
@@ -227,6 +236,8 @@ def process_submission_from_db(
     *,
     cases_loader: Callable[[Session, Submission], list[CaseSpec] | None] = load_cases_for_submission,
     runner_fn: Callable[..., dict[str, Any]] = call_runner,
+    redis_client: redis.Redis | None = None,
+    enqueue_ai: bool = True,
 ) -> Submission | None:
     """Load test cases for a queued submission and judge it atomically."""
     sub = db.get(Submission, submission_id)
@@ -247,7 +258,14 @@ def process_submission_from_db(
         db.refresh(claimed)
         return claimed
 
-    return process_judge_job(db, submission_id, cases, runner_fn=runner_fn)
+    return process_judge_job(
+        db,
+        submission_id,
+        cases,
+        runner_fn=runner_fn,
+        redis_client=redis_client,
+        enqueue_ai=enqueue_ai,
+    )
 
 
 def sweep_pending_submissions(
